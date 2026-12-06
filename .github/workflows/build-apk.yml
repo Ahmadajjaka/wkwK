@@ -1,8 +1,8 @@
-
-name: Build WKWK Android APK
+name: Build Sakina Android APK
 
 on:
   workflow_dispatch:
+
   push:
     branches:
       - main
@@ -19,14 +19,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: wkwk-android-apk
+  group: sakina-android-build
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Build debug APK
+    name: Build Android Debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -38,20 +38,53 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
+      - name: Locate Android SDK
+        shell: bash
         run: |
-          sdkmanager "platform-tools" "platforms;android-36" "platforms;android-36-ext1" "build-tools;36.0.0"
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
 
-      - name: Restore stable debug signing key
+          if [ ! -d "$SDK" ]; then
+            echo "Android SDK directory not found: $SDK"
+            exit 1
+          fi
+
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1)"
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager was not found."
+            exit 1
+          fi
+
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          echo "Using: $SDKMANAGER"
+
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses
+          set -o pipefail
+
+      - name: Install required Android SDK packages
+        shell: bash
+        run: |
+          "$SDKMANAGER" --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "platforms;android-36-ext1" \
+            "build-tools;36.0.0"
+
+      - name: Restore stable debug keystore
         uses: actions/cache@v4
         with:
           path: debug.keystore
-          key: wkwk-debug-keystore-v1
+          key: sakina-debug-keystore-v1
 
-      - name: Create debug signing key if missing
+      - name: Create debug keystore if missing
+        shell: bash
         run: |
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
@@ -60,36 +93,54 @@ jobs:
               -alias androiddebugkey \
               -keypass android \
               -dname "CN=Android Debug,O=Android,C=US" \
-              -keyalg RSA -keysize 2048 -validity 10000
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000
           fi
+
+          test -f debug.keystore
 
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
-      - name: Show build tool versions
+      - name: Check Java and Gradle
+        shell: bash
         run: |
           java -version
           ./gradlew --version
 
-      - name: Build APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+      - name: Build Debug APK
+        shell: bash
+        run: |
+          ./gradlew \
+            --no-daemon \
+            --no-configuration-cache \
+            :app:assembleDebug \
+            --stacktrace
 
-      - name: Find APK
+      - name: Verify APK
         id: apk
         shell: bash
         run: |
-          APK_PATH="$(find app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+          APK_PATH="$(find app/build/outputs/apk/debug \
+            -type f -name '*.apk' | head -n 1)"
+
           if [ -z "$APK_PATH" ]; then
-            echo "No APK was produced."
+            echo "ERROR: Debug APK was not generated."
             exit 1
           fi
-          echo "path=$APK_PATH" >> "$GITHUB_OUTPUT"
-          echo "APK created: $APK_PATH"
 
-      - name: Upload APK for direct download
+          mkdir -p release
+          cp "$APK_PATH" release/Sakina-debug.apk
+
+          echo "path=release/Sakina-debug.apk" >> "$GITHUB_OUTPUT"
+
+          ls -lh release/Sakina-debug.apk
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: WKWK-debug-APK
+          name: Sakina-Android-APK
           path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
           retention-days: 14
