@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -214,6 +215,35 @@ fun SakinaWelcomeScreen(
         }
 
         Spacer(modifier = Modifier.height(14.dp))
+
+        // Daily Advice Badge (#X / 10,000)
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = EmeraldPrimary.copy(alpha = 0.10f),
+          border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.65f)),
+          modifier = Modifier
+            .semantics(mergeDescendants = true) {}
+            .testTag("sakina_welcome_message_counter_badge")
+        ) {
+          val categorySuffix = if (isArabic && designerMessage.categoryAr.isNotBlank()) {
+            " • ${designerMessage.categoryAr}"
+          } else if (!isArabic && designerMessage.categoryEn.isNotBlank()) {
+            " • ${designerMessage.categoryEn}"
+          } else ""
+          Text(
+            text = if (isArabic) {
+              "نصيحة يومية #${designerMessage.displayNumber} من 10,000$categorySuffix"
+            } else {
+              "Daily Advice #${designerMessage.displayNumber} of 10,000$categorySuffix"
+            },
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = EmeraldPrimary,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+          )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
 
         // Daily message from Designer Ahmed Nawar Al-Mamo
         Text(

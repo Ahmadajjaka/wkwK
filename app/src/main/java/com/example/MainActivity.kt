@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -58,7 +59,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -108,6 +112,8 @@ import com.example.ui.viewmodel.QuranViewModel
 import com.example.util.AppStrings
 import com.example.util.PrayerNotificationScheduler
 import com.example.util.SakinaDailyDesignerMessages
+import com.example.util.SakinaPermissionStep
+import com.example.util.SakinaPermissionsHelper
 import com.example.voice.OfflineVoiceAssistantViewModel
 import com.example.voice.ScreenFieldUpdateEvent
 import com.example.voice.VoiceActionBridge
@@ -148,6 +154,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onStart() {
     super.onStart()
+    mainViewModel.refreshDailyInspiration(expandLargePool = false)
     if (hasStoppedSinceActive) {
       hasStoppedSinceActive = false
       mainViewModel.checkInactivityTimeoutOnForeground()
@@ -216,7 +223,10 @@ class MainActivity : ComponentActivity() {
                 mainViewModel.markDailyWelcomeSeenToday()
               }
             )
-          } else if (uiState.currentUser == null && !uiState.isGuestMode) {
+          } else if (uiState.currentUser == null && uiState.showAuthScreen) {
+            BackHandler {
+              mainViewModel.enterGuestMode()
+            }
             AuthScreen(
               isArabic = isArabic,
               isBusy = uiState.isAuthBusy,
@@ -228,7 +238,7 @@ class MainActivity : ComponentActivity() {
                 mainViewModel.toggleLanguage(if (isArabic) "en" else "ar")
               },
               showFingerprintsOnLogin = uiState.showLoginFingerprints,
-              allowGuestMode = uiState.allowGuestEntry
+              allowGuestMode = true
             )
           } else if (uiState.requiresApprovalGate) {
             ApprovalPendingScreen(
@@ -289,9 +299,13 @@ private fun MamoAuthenticatedApp(
 
   var showAutoAdhanDialog by rememberSaveable { mutableStateOf(false) }
   var autoPromptTriggered by rememberSaveable { mutableStateOf(false) }
+  var permissionWalkthroughActive by rememberSaveable { mutableStateOf(false) }
+  var permissionStatus by remember { mutableStateOf(SakinaPermissionsHelper.inspect(context)) }
 
-  LaunchedEffect(localSettings.autoAdhanConsentAccepted) {
-    if (!localSettings.autoAdhanConsentAccepted && !autoPromptTriggered) {
+  val lifecycleOwner = LocalLifecycleOwner.current
+
+  LaunchedEffect(localSettings.autoAdhanConsentAccepted, permissionStatus.allEssentialGranted) {
+    if ((!localSettings.autoAdhanConsentAccepted || !permissionStatus.allEssentialGranted) && !autoPromptTriggered) {
       autoPromptTriggered = true
       showAutoAdhanDialog = true
     }
@@ -369,7 +383,31 @@ private fun MamoAuthenticatedApp(
   val postNotifLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.RequestPermission()
   ) { _ ->
+    val updated = SakinaPermissionsHelper.inspect(context)
+    permissionStatus = updated
     prayerViewModel.forceRescheduleWorkManagerAlerts()
+    if (permissionWalkthroughActive && updated.allEssentialGranted) {
+      permissionWalkthroughActive = false
+      showAutoAdhanDialog = false
+      mainViewModel.acceptAutoAdhanConsent()
+    }
+  }
+
+  DisposableEffect(lifecycleOwner, context) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        val updated = SakinaPermissionsHelper.inspect(context)
+        permissionStatus = updated
+        if (permissionWalkthroughActive && updated.allEssentialGranted) {
+          permissionWalkthroughActive = false
+          showAutoAdhanDialog = false
+          mainViewModel.acceptAutoAdhanConsent()
+          prayerViewModel.forceRescheduleWorkManagerAlerts()
+        }
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
 
   var pendingMicStartAfterPermission by remember { mutableStateOf(false) }
@@ -1398,35 +1436,32 @@ private fun MamoAuthenticatedApp(
     SakinaAutoAdhanConsentDialog(
       isArabic = isArabic,
       cityLabel = prayerState.cityLabel,
+      permissionStatus = permissionStatus,
+      onRequestNextPermission = { step ->
+        permissionWalkthroughActive = true
+        when (step) {
+          SakinaPermissionStep.NOTIFICATIONS -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+              postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+              permissionStatus = SakinaPermissionsHelper.inspect(context)
+            }
+          }
+          SakinaPermissionStep.EXACT_ALARMS,
+          SakinaPermissionStep.FULL_SCREEN_INTENT,
+          SakinaPermissionStep.BATTERY_OPTIMIZATION -> {
+            SakinaPermissionsHelper.launchSystemSettingsForStep(context, step)
+          }
+        }
+      },
       onApprove = {
+        permissionWalkthroughActive = false
         showAutoAdhanDialog = false
         mainViewModel.acceptAutoAdhanConsent()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-          val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS
-          ) == PackageManager.PERMISSION_GRANTED
-          if (!granted) {
-            postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-          }
-        }
-        val isRobolectric = Build.FINGERPRINT.contains("robolectric", ignoreCase = true)
-        if (
-          Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-          !PrayerNotificationScheduler.canScheduleExactAlarms(context) &&
-          !isRobolectric
-        ) {
-          runCatching {
-            context.startActivity(
-              Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-              }
-            )
-          }
-        }
         prayerViewModel.forceRescheduleWorkManagerAlerts()
       },
       onLater = {
+        permissionWalkthroughActive = false
         showAutoAdhanDialog = false
       }
     )

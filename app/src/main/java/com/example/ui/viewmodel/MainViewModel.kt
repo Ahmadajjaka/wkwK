@@ -125,7 +125,8 @@ class IntroSplashGateController(
 
 data class MainUiState(
   val currentUser: FirebaseUser? = null,
-  val isGuestMode: Boolean = false,
+  val isGuestMode: Boolean = true,
+  val showAuthScreen: Boolean = false,
   val isProfileLoading: Boolean = false,
   val userProfile: UserProfile? = null,
   val isVerifiedAdmin: Boolean = false,
@@ -244,13 +245,14 @@ class MainViewModel(
       } else {
         val prefs = prefsStore.settingsFlow.first()
         applyBootstrapVisibilityFromLocal(prefs)
-        val localApprovalLocked = prefs.adminBootstrappedLocally && prefs.requireApprovalAfterAdminLocally
-        if (prefs.isGuestMode && !prefs.explicitSignOutRequested && !localApprovalLocked) {
-          loadGuestLocalData(prefs)
-          _uiState.value = _uiState.value.copy(
-            isGuestMode = true,
-            userProfile = buildGuestProfile(prefs)
-          )
+        loadGuestLocalData(prefs)
+        _uiState.value = _uiState.value.copy(
+          isGuestMode = true,
+          showAuthScreen = false,
+          userProfile = buildGuestProfile(prefs)
+        )
+        if (!prefs.isGuestMode || prefs.explicitSignOutRequested) {
+          prefsStore.setGuestMode(enabled = true, explicitSignOut = false)
         }
         refreshPublicBootstrapStatus()
       }
@@ -453,6 +455,7 @@ class MainViewModel(
       _uiState.value = _uiState.value.copy(
         currentUser = null,
         isGuestMode = true,
+        showAuthScreen = false,
         userProfile = buildGuestProfile(prefs),
         isVerifiedAdmin = false,
         isOfflineAdminVerified = false,
@@ -472,16 +475,8 @@ class MainViewModel(
 
   fun exitGuestToSignIn() {
     userListenersJob?.cancel()
-    viewModelScope.launch {
-      prefsStore.setGuestMode(enabled = false, explicitSignOut = true)
-    }
     _uiState.value = _uiState.value.copy(
-      isGuestMode = false,
-      userProfile = null,
-      isVerifiedAdmin = false,
-      pendingAdminInvite = null,
-      isClaimingAdmin = false,
-      adminClaimError = null,
+      showAuthScreen = true,
       authError = null
     )
   }
@@ -508,16 +503,11 @@ class MainViewModel(
         )
         val reqApproval = remote.adminBootstrapped && remote.requireApproval
         val showFp = !remote.adminBootstrapped || remote.showLoginFingerprints
-        val shouldDropGuest = reqApproval && _uiState.value.currentUser == null && _uiState.value.isGuestMode
-        if (shouldDropGuest) {
-          prefsStore.setGuestMode(enabled = false, explicitSignOut = false)
-        }
         _uiState.value = _uiState.value.copy(
           appBootstrap = remote,
           showLoginFingerprints = showFp,
           requireUserApproval = reqApproval,
-          allowGuestEntry = !reqApproval,
-          isGuestMode = if (shouldDropGuest) false else _uiState.value.isGuestMode
+          allowGuestEntry = true
         )
       }
     }
@@ -527,6 +517,7 @@ class MainViewModel(
     _uiState.value = _uiState.value.copy(
       currentUser = user,
       isGuestMode = false,
+      showAuthScreen = false,
       isProfileLoading = true,
       isAuthBusy = false,
       authError = null
@@ -782,9 +773,13 @@ class MainViewModel(
     auth.signOut()
     viewModelScope.launch {
       prefsStore.clearVerifiedAdminAttestation()
-      prefsStore.setGuestMode(enabled = false, explicitSignOut = true)
+      prefsStore.setGuestMode(enabled = true, explicitSignOut = false)
       val prefs = prefsStore.settingsFlow.first()
       applyBootstrapVisibilityFromLocal(prefs)
+      loadGuestLocalData(prefs)
+      _uiState.value = _uiState.value.copy(
+        userProfile = buildGuestProfile(prefs)
+      )
       refreshPublicBootstrapStatus()
     }
     _bookmarks.value = emptyList()
@@ -795,13 +790,15 @@ class MainViewModel(
     val keepReqApproval = _uiState.value.requireUserApproval
     _uiState.value = MainUiState(
       currentUser = null,
-      isGuestMode = false,
+      isGuestMode = true,
+      showAuthScreen = false,
       isVerifiedAdmin = false,
       isOfflineAdminVerified = false,
       appBootstrap = _uiState.value.appBootstrap,
       showLoginFingerprints = keepShowFp,
       requireUserApproval = keepReqApproval,
-      allowGuestEntry = !keepReqApproval
+      allowGuestEntry = true,
+      statusBanner = "تم تسجيل الخروج والعودة إلى وضع الضيف ✓"
     )
   }
 

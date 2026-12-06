@@ -37,6 +37,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.example.AdhanAlertActivity
 import com.example.MainActivity
 import com.example.R
 import com.example.audio.ManagedLoudnessController
@@ -646,6 +647,12 @@ object PrayerNotificationScheduler {
     return am.canScheduleExactAlarms()
   }
 
+  fun canUseFullScreenIntent(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return true
+    return nm.canUseFullScreenIntent()
+  }
+
   @Synchronized
   fun shouldFirePrayerSlotOnce(
     context: Context,
@@ -887,7 +894,27 @@ object PrayerNotificationScheduler {
       intent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
-    if (canScheduleExactAlarms(context)) {
+    if (!isPreReminder && canScheduleExactAlarms(context)) {
+      val showIntent = PendingIntent.getActivity(
+        context,
+        requestCode + 500,
+        Intent(context, MainActivity::class.java).apply {
+          flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      )
+      runCatching {
+        am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent), pending)
+      }.onFailure {
+        runCatching {
+          AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+        }.onFailure {
+          runCatching {
+            AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+          }
+        }
+      }
+    } else if (canScheduleExactAlarms(context)) {
       runCatching {
         AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
       }.onFailure {
@@ -1352,6 +1379,20 @@ object PrayerNotificationScheduler {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
+    val fullScreenPendingIntent = PendingIntent.getActivity(
+      context,
+      notifId + 202,
+      Intent(context, AdhanAlertActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        putExtra(AdhanAlertActivity.EXTRA_PRAYER_NAME, prayerName)
+        putExtra(AdhanAlertActivity.EXTRA_PRAYER_TIME, timeStr)
+        putExtra(AdhanAlertActivity.EXTRA_CITY_LABEL, cityLabel)
+        putExtra(AdhanAlertActivity.EXTRA_ADHAN_SOUND_ID, adhanSound.id)
+        putExtra(AdhanAlertActivity.EXTRA_NOTIFICATION_ID, notifId)
+      },
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
     val builder = NotificationCompat.Builder(
       context,
       if (isPreReminder) PRE_PRAYER_CHANNEL_ID else CHANNEL_ID
@@ -1363,11 +1404,15 @@ object PrayerNotificationScheduler {
       .setContentText(body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(body))
       .setCategory(if (isPreReminder) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_ALARM)
-      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setPriority(if (isPreReminder) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_MAX)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-      .setContentIntent(openIntent)
+      .setContentIntent(if (isPreReminder) openIntent else fullScreenPendingIntent)
       .setAutoCancel(!ongoingAdhan)
       .setOngoing(ongoingAdhan)
+
+    if (!isPreReminder) {
+      builder.setFullScreenIntent(fullScreenPendingIntent, true)
+    }
 
     if (!ongoingAdhan) {
       builder.setSound(soundUri)

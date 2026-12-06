@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -27,12 +28,16 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.MamoAppThemeStyle
 import com.example.ui.theme.MamoIslamTheme
 import com.example.ui.viewmodel.AudioPlayerUiState
+import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.PrayerQiblaUiState
 import com.example.util.PrayerNotificationScheduler
 import com.example.util.SakinaDailyDesignerMessages
+import com.example.util.SakinaPermissionStatus
+import com.example.util.SakinaPermissionStep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -61,10 +66,23 @@ class SakinaRedesignRobolectricTest {
   }
 
   @Test
-  fun `guest mode is enabled by default and auto adhan consent starts pending`() {
-    val defaults = LocalAppSettings()
-    assertTrue(defaults.isGuestMode)
-    assertFalse(defaults.autoAdhanConsentAccepted)
+  fun `daily designer pool contains 10000 unique religious messages rotating daily by Ahmed Nawar`() {
+    assertEquals(10_000, SakinaDailyDesignerMessages.TOTAL_MESSAGES)
+    val allArabic = (0 until SakinaDailyDesignerMessages.TOTAL_MESSAGES)
+      .map { SakinaDailyDesignerMessages.forIndex(it, "2026-12-06") }
+    assertEquals(10_000, allArabic.map { it.messageAr }.toSet().size)
+    assertEquals(10_000, allArabic.map { it.messageEn }.toSet().size)
+    assertTrue(allArabic.all { it.displayNumber in 1..10_000 && it.authorAr == "أحمد نوار المامو" })
+  }
+
+  @Test
+  fun `guest mode is enabled by default in both MainUiState and LocalAppSettings`() {
+    val uiDefaults = MainUiState()
+    val settingsDefaults = LocalAppSettings()
+    assertTrue(uiDefaults.isGuestMode)
+    assertFalse(uiDefaults.showAuthScreen)
+    assertTrue(settingsDefaults.isGuestMode)
+    assertFalse(settingsDefaults.autoAdhanConsentAccepted)
   }
 
   @Config(sdk = [36], qualifiers = "w412dp-h900dp")
@@ -147,11 +165,18 @@ class SakinaRedesignRobolectricTest {
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("home_prayer_hero_card").assertIsDisplayed()
     composeRule.onNodeWithTag("home_5prayers_strip").assertIsDisplayed()
-    composeRule.onNodeWithTag("home_designer_daily_message_card").assertIsDisplayed()
-    composeRule.onNodeWithText(msg.messageAr, substring = true).assertIsDisplayed()
+    composeRule.onNodeWithTag("home_guest_mode_card").assertIsDisplayed()
+    composeRule.onNodeWithTag("home_guest_signin_button").assertIsDisplayed()
     composeRule.onNodeWithTag("home_auto_adhan_bell_button").performClick()
     composeRule.waitForIdle()
     assertTrue(bellOpened)
+    composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("home_daily_message_counter_badge"))
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("home_designer_daily_message_card").assertIsDisplayed()
+    composeRule.onNodeWithTag("home_daily_message_counter_badge").assertIsDisplayed().assertTextContains("10,000", substring = true)
+    composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(msg.messageAr, substring = true))
+    composeRule.waitForIdle()
+    composeRule.onNodeWithText(msg.messageAr, substring = true).assertIsDisplayed()
     composeRule.onNodeWithTag("theme_selector_strip").assertDoesNotExist()
   }
 
@@ -231,5 +256,77 @@ class SakinaRedesignRobolectricTest {
     composeRule.onNodeWithText("زائر", substring = true).assertIsDisplayed()
     composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("settings_sign_out_button"))
     composeRule.onNodeWithTag("settings_sign_out_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun `adhan notification includes fullScreenIntent and FullScreenAdhanContent triggers stop and open`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val (_, notification) = PrayerNotificationScheduler.buildPrayerNotification(
+      context = context,
+      prayerName = "الفجر",
+      timeStr = "5:15 ص",
+      cityLabel = "دمشق",
+      isPreReminder = false,
+      adhanSound = AdhanSoundOption.MAKKAH,
+      ongoingAdhan = true
+    )
+    assertNotNull(notification.fullScreenIntent)
+
+    var stopped = false
+    var opened = false
+    composeRule.setContent {
+      MamoIslamTheme(darkTheme = true, isArabic = true) {
+        FullScreenAdhanContent(
+          isArabic = true,
+          prayerName = "الفجر",
+          prayerTime = "5:15 ص",
+          cityLabel = "دمشق",
+          adhanLabel = "أذان الحرم المكي",
+          onStopAdhan = { stopped = true },
+          onOpenApp = { opened = true }
+        )
+      }
+    }
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("adhan_fullscreen_screen").assertIsDisplayed()
+    composeRule.onNodeWithTag("adhan_fullscreen_prayer_name").assertTextContains("الفجر")
+    composeRule.onNodeWithTag("adhan_fullscreen_stop_button").performClick()
+    composeRule.onNodeWithTag("adhan_fullscreen_open_app_button").performClick()
+    composeRule.waitForIdle()
+    assertTrue(stopped)
+    assertTrue(opened)
+  }
+
+  @Test
+  fun `sequential consent dialog requests missing permissions in order before final approval`() {
+    val requestedSteps = mutableListOf<SakinaPermissionStep>()
+    var approved = false
+
+    val partialStatus = SakinaPermissionStatus(
+      notificationsGranted = true,
+      exactAlarmsGranted = false,
+      fullScreenIntentGranted = false,
+      batteryOptimizationIgnored = false
+    )
+    assertEquals(SakinaPermissionStep.EXACT_ALARMS, partialStatus.nextMissingStep())
+
+    composeRule.setContent {
+      MamoIslamTheme(darkTheme = false, isArabic = true) {
+        SakinaAutoAdhanConsentDialog(
+          isArabic = true,
+          cityLabel = "حلب",
+          permissionStatus = partialStatus,
+          onRequestNextPermission = { requestedSteps.add(it) },
+          onApprove = { approved = true },
+          onLater = {}
+        )
+      }
+    }
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("auto_adhan_permissions_checklist").assertIsDisplayed()
+    composeRule.onNodeWithTag("auto_adhan_approve_button").performClick()
+    composeRule.waitForIdle()
+    assertEquals(listOf(SakinaPermissionStep.EXACT_ALARMS), requestedSteps)
+    assertFalse(approved)
   }
 }

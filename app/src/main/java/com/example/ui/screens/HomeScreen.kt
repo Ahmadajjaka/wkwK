@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.WbTwilight
@@ -63,6 +64,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -622,6 +624,77 @@ fun HomeScreen(
       }
     }
 
+    // 3b. Prominent Guest Mode Card without Login ("وضع الضيف بدون تسجيل دخول")
+    if (isGuestMode) {
+      item {
+        Card(
+          shape = RoundedCornerShape(18.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+          border = BorderStroke(1.2.dp, extras.goldAccent.copy(alpha = 0.6f)),
+          elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .testTag("home_guest_mode_card")
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+          ) {
+            Surface(
+              shape = CircleShape,
+              color = EmeraldPrimary,
+              border = BorderStroke(1.dp, ChampagneGold),
+              modifier = Modifier.size(42.dp)
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Filled.PersonOutline,
+                  contentDescription = if (isArabic) "وضع الضيف" else "Guest Mode",
+                  tint = ChampagneGoldBright,
+                  modifier = Modifier.size(22.dp)
+                )
+              }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = if (isArabic) "وضع الضيف نشط • بدون تسجيل دخول" else "Guest Mode Active • No Sign-In Required",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+              )
+              Text(
+                text = if (isArabic) {
+                  "تستخدم التطبيق كاملاً الآن محلياً على جهازك"
+                } else {
+                  "All Sakina features run locally on your device"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+            FilledTonalButton(
+              onClick = onSignOut,
+              shape = RoundedCornerShape(50),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+              modifier = Modifier.testTag("home_guest_signin_button")
+            ) {
+              Text(
+                text = if (isArabic) "دخول" else "Sign In",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold
+              )
+            }
+          }
+        }
+      }
+    }
+
     // 4. Daily Designer Message Card from Ahmed Nawar Al-Mamo ("رسالة يومية من المصمم أحمد نوار المامو")
     item {
       Card(
@@ -660,6 +733,31 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.primary
               )
               Text("✦", color = extras.goldAccent, fontSize = 14.sp)
+            }
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+              border = BorderStroke(1.dp, extras.goldAccent.copy(alpha = 0.5f)),
+              modifier = Modifier
+                .semantics(mergeDescendants = true) {}
+                .testTag("home_daily_message_counter_badge")
+            ) {
+              val topicSuffix = if (isArabic && designerMessage.categoryAr.isNotBlank()) {
+                " • ${designerMessage.categoryAr}"
+              } else if (!isArabic && designerMessage.categoryEn.isNotBlank()) {
+                " • ${designerMessage.categoryEn}"
+              } else ""
+              Text(
+                text = if (isArabic) {
+                  "نصيحة دينية #${designerMessage.displayNumber} / 10,000$topicSuffix"
+                } else {
+                  "Religious Advice #${designerMessage.displayNumber} / 10,000$topicSuffix"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+              )
             }
             Text(
               text = if (isArabic) "« ${designerMessage.messageAr} »" else "\"${designerMessage.messageEn}\"",

@@ -6,7 +6,8 @@ import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
 
 /**
- * Stops playing Adhan audio and dismisses the prayer notification when the user taps "إيقاف الأذان".
+ * Stops playing Adhan audio, dismisses the prayer notification, and closes full-screen Adhan UI
+ * when the user taps "إيقاف الأذان".
  */
 class StopAdhanReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
@@ -17,6 +18,11 @@ class StopAdhanReceiver : BroadcastReceiver() {
     val notifId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
     if (notifId != -1) {
       NotificationManagerCompat.from(context).cancel(notifId)
+    }
+    runCatching {
+      context.sendBroadcast(
+        Intent(AdhanForegroundService.ACTION_ADHAN_STOPPED_UI).setPackage(context.packageName)
+      )
     }
   }
 
