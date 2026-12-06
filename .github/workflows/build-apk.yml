@@ -73,9 +73,8 @@ jobs:
         run: |
           "$SDKMANAGER" --install \
             "platform-tools" \
-            "platforms;android-36" \
-            "platforms;android-36-ext1" \
-            "build-tools;36.0.0"
+            "platforms;android-36.1" \
+            "build-tools;36.1.0"
 
       - name: Restore stable debug keystore
         uses: actions/cache@v4
