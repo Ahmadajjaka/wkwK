@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">سكينة</string>
+    <string name="media_playback_channel_name">مشغل تلاوات القرآن الكريم</string>
+    <string name="media_playback_channel_desc">التحكم المستمر بالتلاوة الصوتية في الخلفية وشاشة القفل</string>
+    <string name="download_channel_name">تنزيل تلاوات السور في الخلفية</string>
+    <string name="download_channel_desc">عرض تقدم تحميل السور الصوتية للاستماع بدون إنترنت</string>
+</resources>

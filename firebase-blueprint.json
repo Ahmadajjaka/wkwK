@@ -1,0 +1,283 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account, reading/listening position, prayer/Adhan settings, and MAMO PRO entitlement.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "isPro": { "type": "boolean" },
+        "proPlan": { "type": "string" },
+        "redeemedCodeId": { "type": "string" },
+        "proExpiresAt": { "type": "string", "format": "date-time" },
+        "lastSurah": { "type": "integer" },
+        "lastAyah": { "type": "integer" },
+        "lastAudioReciterId": { "type": "string" },
+        "lastAudioSurah": { "type": "integer" },
+        "lastAudioPositionMs": { "type": "integer" },
+        "tasbeehTotal": { "type": "integer" },
+        "adhanEnabled": { "type": "boolean" },
+        "prayerMethod": { "type": "integer" },
+        "languageCode": { "type": "string", "enum": ["ar", "en"] },
+        "darkTheme": { "type": "boolean" },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "approvalNote": { "type": "string" },
+        "reviewedByUid": { "type": "string" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "role", "isPro", "proPlan", "approvalStatus", "createdAt", "updatedAt"]
+    },
+    "AdminInvite": {
+      "title": "AdminInvite",
+      "description": "Invited admin email allowlist and API access key provisioned by primary admin.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "apiKey": { "type": "string" },
+        "labelAr": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "claimedByUid": { "type": "string" },
+        "claimedAt": { "type": "string", "format": "date-time" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "apiKey", "isActive", "createdByUid", "createdAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Verified active admin record keyed by Firebase UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "inviteId": { "type": "string" },
+        "apiKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "inviteId", "apiKey", "createdAt"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "User bookmark for Quran Ayah, Hadith, or Audio Recitation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "itemType": { "type": "string", "enum": ["quran", "hadith", "audio"] },
+        "refKey": { "type": "string" },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "surahNumber": { "type": "integer" },
+        "ayahNumber": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "itemType", "refKey", "title", "createdAt"]
+    },
+    "AdhkarProgress": {
+      "title": "AdhkarProgress",
+      "description": "Daily Adhkar and Tasbeeh completion progress per category.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "completedCount": { "type": "integer" },
+        "targetCount": { "type": "integer" },
+        "dateKey": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "categoryId", "completedCount", "targetCount", "dateKey", "updatedAt"]
+    },
+    "Reciter": {
+      "title": "Reciter",
+      "description": "Admin-managed or extended Quran reciter profile in the audio library.",
+      "type": "object",
+      "properties": {
+        "nameAr": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "riwayah": { "type": "string" },
+        "category": { "type": "string" },
+        "serverBaseUrl": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "quranComId": { "type": "integer" },
+        "licenseNote": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameAr", "nameEn", "riwayah", "category", "serverBaseUrl", "licenseNote", "isActive", "createdAt", "updatedAt"]
+    },
+    "AudioTrack": {
+      "title": "AudioTrack",
+      "description": "Admin-managed verified Quran audio recording track.",
+      "type": "object",
+      "properties": {
+        "reciterId": { "type": "string" },
+        "reciterNameAr": { "type": "string" },
+        "surahNumber": { "type": "integer" },
+        "surahNameAr": { "type": "string" },
+        "riwayah": { "type": "string" },
+        "category": { "type": "string" },
+        "qualityLabel": { "type": "string" },
+        "audioUrl": { "type": "string" },
+        "licenseVerified": { "type": "boolean" },
+        "licenseSource": { "type": "string" },
+        "lastCheckedStatus": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reciterId", "reciterNameAr", "surahNumber", "surahNameAr", "riwayah", "category", "qualityLabel", "audioUrl", "licenseVerified", "licenseSource", "isActive", "createdAt", "updatedAt"]
+    },
+    "IslamicContentItem": {
+      "title": "IslamicContentItem",
+      "description": "Admin-managed Islamic content (Prophet stories, Seerah, Ruqyah, Ramadan articles).",
+      "type": "object",
+      "properties": {
+        "section": { "type": "string", "enum": ["prophets", "seerah", "names", "ruqyah", "ramadan"] },
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "bodyAr": { "type": "string" },
+        "bodyEn": { "type": "string" },
+        "sourceRef": { "type": "string" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["section", "titleAr", "bodyAr", "sourceRef", "isPublished", "createdAt", "updatedAt"]
+    },
+    "ActivationCode": {
+      "title": "ActivationCode",
+      "description": "Redeemable activation code for MAMO PRO subscriptions.",
+      "type": "object",
+      "properties": {
+        "codeLabel": { "type": "string" },
+        "planTier": { "type": "string" },
+        "durationDays": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "isUsed": { "type": "boolean" },
+        "usedByUid": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "usedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["codeLabel", "planTier", "durationDays", "isActive", "isUsed", "createdByUid", "createdAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Admin broadcast notification displayed and delivered to users.",
+      "type": "object",
+      "properties": {
+        "titleAr": { "type": "string" },
+        "bodyAr": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleAr", "bodyAr", "isActive", "createdByUid", "createdAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Global application version, Pro features, and recharge pricing configuration managed by admin.",
+      "type": "object",
+      "properties": {
+        "latestVersionName": { "type": "string" },
+        "latestVersionCode": { "type": "integer" },
+        "minSupportedVersionCode": { "type": "integer" },
+        "releaseNotesAr": { "type": "string" },
+        "maintenanceMode": { "type": "boolean" },
+        "proTitleAr": { "type": "string" },
+        "proMonthlyPriceLabel": { "type": "string" },
+        "proYearlyPriceLabel": { "type": "string" },
+        "proRechargePriceAmount": { "type": "number" },
+        "proCurrency": { "type": "string" },
+        "proFeaturesAr": { "type": "array" },
+        "proRechargeNotesAr": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["latestVersionName", "latestVersionCode", "minSupportedVersionCode", "maintenanceMode", "updatedAt"]
+    },
+    "AppBootstrap": {
+      "title": "AppBootstrap",
+      "description": "Public non-PII setup status controlling whether admin has bootstrapped, user approval gating, and login fingerprint visibility.",
+      "type": "object",
+      "properties": {
+        "adminBootstrapped": { "type": "boolean" },
+        "requireApproval": { "type": "boolean" },
+        "showLoginFingerprints": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminBootstrapped", "requireApproval", "showLoginFingerprints", "updatedAt"]
+    },
+    "TelemetryLog": {
+      "title": "TelemetryLog",
+      "description": "Feature usage and diagnostic error telemetry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["usage", "error"] },
+        "moduleName": { "type": "string" },
+        "message": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "eventType", "moduleName", "message", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Verified admins allowlist keyed by Firebase UID."
+    },
+    "/adminInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/AdminInvite" },
+      "description": "Admin email invites with API keys managed by existing admins."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles, preferences, last positions, and Pro entitlements."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/Bookmark" },
+      "description": "User bookmarks scoped by UID."
+    },
+    "/users/{userId}/adhkarProgress/{entryId}": {
+      "schema": { "$ref": "#/entities/AdhkarProgress" },
+      "description": "User Adhkar progress scoped by UID."
+    },
+    "/reciters/{reciterId}": {
+      "schema": { "$ref": "#/entities/Reciter" },
+      "description": "Admin-managed Quran reciters."
+    },
+    "/audioTracks/{trackId}": {
+      "schema": { "$ref": "#/entities/AudioTrack" },
+      "description": "Admin-managed Quran audio tracks and licensing."
+    },
+    "/islamicContent/{contentId}": {
+      "schema": { "$ref": "#/entities/IslamicContentItem" },
+      "description": "Admin-managed Islamic knowledge articles."
+    },
+    "/activationCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/ActivationCode" },
+      "description": "MAMO PRO activation codes."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Admin announcements and push notifications."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Global app version, Pro features list, and recharge pricing."
+    },
+    "/appBootstrap/{bootstrapId}": {
+      "schema": { "$ref": "#/entities/AppBootstrap" },
+      "description": "Public non-PII admin bootstrap, approval gate, and fingerprint visibility flags."
+    },
+    "/telemetryLogs/{logId}": {
+      "schema": { "$ref": "#/entities/TelemetryLog" },
+      "description": "Usage and error telemetry."
+    }
+  }
+}

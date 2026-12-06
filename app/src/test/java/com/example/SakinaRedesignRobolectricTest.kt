@@ -1,0 +1,235 @@
+package com.example
+
+import android.app.Notification
+import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.LocalAppSettings
+import com.example.data.local.OfflinePreloadState
+import com.example.data.model.AdhanSoundOption
+import com.example.data.model.PrayerTimesDay
+import com.example.ui.components.SakinaAutoAdhanConsentDialog
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.SakinaWelcomeScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.MamoAppThemeStyle
+import com.example.ui.theme.MamoIslamTheme
+import com.example.ui.viewmodel.AudioPlayerUiState
+import com.example.ui.viewmodel.PrayerQiblaUiState
+import com.example.util.PrayerNotificationScheduler
+import com.example.util.SakinaDailyDesignerMessages
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class SakinaRedesignRobolectricTest {
+
+  @get:Rule
+  val composeRule = createComposeRule()
+
+  @Test
+  fun `daily designer messages rotate across consecutive days and credit Ahmed Nawar Al Mamo`() {
+    val messages = (1..15).map { day ->
+      val key = "2026-12-%02d".format(day)
+      SakinaDailyDesignerMessages.forDate(key)
+    }
+    assertTrue(messages.map { it.messageAr }.toSet().size >= 14)
+    for (i in 1 until messages.size) {
+      assertNotEquals(messages[i - 1].messageAr, messages[i].messageAr)
+    }
+    assertEquals("أحمد نوار المامو", messages.first().authorAr)
+  }
+
+  @Test
+  fun `guest mode is enabled by default and auto adhan consent starts pending`() {
+    val defaults = LocalAppSettings()
+    assertTrue(defaults.isGuestMode)
+    assertFalse(defaults.autoAdhanConsentAccepted)
+  }
+
+  @Config(sdk = [36], qualifiers = "w412dp-h900dp")
+  @Test
+  fun `sakina welcome screen displays brand, designer signature, daily message, and start button`() {
+    val msg = SakinaDailyDesignerMessages.forDate("2026-12-06")
+    var started = false
+
+    composeRule.setContent {
+      MamoIslamTheme(darkTheme = false, isArabic = true) {
+        Box(modifier = Modifier.size(412.dp, 900.dp)) {
+          SakinaWelcomeScreen(
+            isArabic = true,
+            designerMessage = msg,
+            onStartDay = { started = true }
+          )
+        }
+      }
+    }
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("sakina_welcome_brand_title").assertIsDisplayed().assertTextContains("سَكِينَة")
+    composeRule.onNodeWithTag("sakina_welcome_daily_message").assertIsDisplayed().assertTextContains(msg.messageAr)
+    composeRule.onNodeWithTag("sakina_welcome_designer_credit")
+      .assertIsDisplayed()
+      .assertTextContains("أحمد نوار المامو", substring = true)
+    composeRule.onNodeWithTag("sakina_start_day_button").assertIsDisplayed().performClick()
+    composeRule.waitForIdle()
+    assertTrue(started)
+  }
+
+  @Config(sdk = [36], qualifiers = "w412dp-h900dp")
+  @Test
+  fun `sakina home screen displays daily designer card, 5 prayers strip, and auto adhan bell button`() {
+    val msg = SakinaDailyDesignerMessages.forDate("2026-12-07")
+    var bellOpened = false
+
+    composeRule.setContent {
+      MamoIslamTheme(darkTheme = false, isArabic = true) {
+        Box(modifier = Modifier.size(412.dp, 900.dp)) {
+          HomeScreen(
+            isArabic = true,
+            isDarkTheme = false,
+            isGuestMode = true,
+            isVerifiedAdmin = false,
+            userProfile = null,
+            localSettings = LocalAppSettings(),
+            prayerState = PrayerQiblaUiState(
+              cityLabel = "دمشق - سوريا",
+              nextPrayerNameAr = "العصر",
+              prayerTimes = PrayerTimesDay(
+                dateKey = "06-12-2026",
+                cityLabel = "دمشق - سوريا",
+                fajr = "05:32",
+                sunrise = "06:45",
+                dhuhr = "11:56",
+                asr = "15:27",
+                maghrib = "17:48",
+                isha = "19:12",
+                hijriDateAr = "١٢ ربيع الأول ١٤٤٦ هـ",
+                hijriDateEn = "12 Rabi Al-Awwal 1446 AH",
+                methodName = "توقيت سوريا",
+                isOfflineCalculated = true
+              )
+            ),
+            audioState = AudioPlayerUiState(),
+            announcements = emptyList(),
+            morningAdhkarCount = 0,
+            onToggleTheme = {},
+            onToggleLanguage = {},
+            onOpenQuranSurah = {},
+            onOpenMushafPage = {},
+            onNavigatePrayers = {},
+            designerMessage = msg,
+            autoAdhanConsentAccepted = false,
+            onOpenAutoAdhanConsent = { bellOpened = true }
+          )
+        }
+      }
+    }
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("home_prayer_hero_card").assertIsDisplayed()
+    composeRule.onNodeWithTag("home_5prayers_strip").assertIsDisplayed()
+    composeRule.onNodeWithTag("home_designer_daily_message_card").assertIsDisplayed()
+    composeRule.onNodeWithText(msg.messageAr, substring = true).assertIsDisplayed()
+    composeRule.onNodeWithTag("home_auto_adhan_bell_button").performClick()
+    composeRule.waitForIdle()
+    assertTrue(bellOpened)
+    composeRule.onNodeWithTag("theme_selector_strip").assertDoesNotExist()
+  }
+
+  @Config(sdk = [36], qualifiers = "w412dp-h900dp")
+  @Test
+  fun `auto adhan consent dialog shows lockscreen preview and triggers approval on agree`() {
+    var approved = false
+
+    composeRule.setContent {
+      MamoIslamTheme(darkTheme = false, isArabic = true) {
+        SakinaAutoAdhanConsentDialog(
+          isArabic = true,
+          cityLabel = "حلب - سوريا",
+          onApprove = { approved = true },
+          onLater = {}
+        )
+      }
+    }
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("auto_adhan_lockscreen_preview").assertIsDisplayed()
+    composeRule.onNodeWithTag("auto_adhan_approve_button").assertIsDisplayed().assertTextContains("موافق").performClick()
+    composeRule.waitForIdle()
+    assertTrue(approved)
+  }
+
+  @Test
+  fun `lockscreen adhan notification is visibility public with stop and open actions`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val (_, notification) = PrayerNotificationScheduler.buildPrayerNotification(
+      context = context,
+      prayerName = "العصر",
+      timeStr = "3:27 م",
+      cityLabel = "دمشق",
+      isPreReminder = false,
+      adhanSound = AdhanSoundOption.MAKKAH,
+      ongoingAdhan = true
+    )
+    assertEquals(Notification.VISIBILITY_PUBLIC, notification.visibility)
+    val title = notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+    val text = notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+    assertTrue(title.contains("الأذان الآن"))
+    assertTrue(text.contains("حي على الصلاة"))
+    assertEquals(2, notification.actions?.size ?: 0)
+    assertEquals("إيقاف الأذان", notification.actions[0].title.toString())
+    assertEquals("فتح التطبيق", notification.actions[1].title.toString())
+  }
+
+  @Config(sdk = [36], qualifiers = "w412dp-h900dp")
+  @Test
+  fun `settings screen shows guest profile zair and create account card`() {
+    composeRule.setContent {
+      MamoIslamTheme(themeStyle = MamoAppThemeStyle.EMERALD_GOLD_LIGHT, isArabic = true) {
+        SettingsScreen(
+          isArabic = true,
+          isDarkTheme = false,
+          isGuestMode = true,
+          userProfile = null,
+          localSettings = LocalAppSettings(),
+          selectedThemeStyle = MamoAppThemeStyle.EMERALD_GOLD_LIGHT,
+          preloadState = OfflinePreloadState(),
+          onBack = {},
+          onToggleDarkTheme = {},
+          onSelectThemeStyle = {},
+          onToggleLanguage = {},
+          onToggle12HourTime = {},
+          onToggleDailyReminder = {},
+          onToggleAutoPreload = {},
+          onStartFullPreload = {},
+          onDeleteDatabaseAndReset = {},
+          onNavigatePro = {},
+          onSignOut = {}
+        )
+      }
+    }
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("settings_guest_profile_card").assertIsDisplayed()
+    composeRule.onNodeWithText("زائر", substring = true).assertIsDisplayed()
+    composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("settings_sign_out_button"))
+    composeRule.onNodeWithTag("settings_sign_out_button").assertIsDisplayed()
+  }
+}

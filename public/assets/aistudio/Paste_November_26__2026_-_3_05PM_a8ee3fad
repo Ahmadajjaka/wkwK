@@ -1,0 +1,748 @@
+/*
+ * QuranSplashScreen.kt
+ * ---------------------------------------------------------------
+ * شاشة سبلاش لتطبيق قرآن - Jetpack Compose (بدون أي صور أو ملفات Lottie)
+ * كل شيء مرسوم بالكود: سماء ليلية، نجوم، هلال، مندالا هندسية إسلامية،
+ * أشعة نور، كعبة مشرفة مع طائفين يدورون حولها، ومصحف يُفتح ويخرج منه نور.
+ *
+ * الاستخدام في MainActivity:
+ *
+ *   class MainActivity : ComponentActivity() {
+ *       override fun onCreate(savedInstanceState: Bundle?) {
+ *           installSplashScreen()            // androidx.core:core-splashscreen
+ *           super.onCreate(savedInstanceState)
+ *           setContent {
+ *               var showSplash by remember { mutableStateOf(true) }
+ *               if (showSplash) {
+ *                   QuranSplashScreen(onFinished = { showSplash = false })
+ *               } else {
+ *                   YourAppRoot()
+ *               }
+ *           }
+ *       }
+ *   }
+ *
+ * themes.xml (لمنع الوميض الأبيض قبل ظهور الشاشة):
+ *
+ *   <style name="Theme.App.Starting" parent="Theme.SplashScreen">
+ *       <item name="windowSplashScreenBackground">#040A1C</item>
+ *       <item name="postSplashScreenTheme">@style/Theme.YourApp</item>
+ *   </style>
+ *   (واجعل theme الـ Activity في AndroidManifest = Theme.App.Starting)
+ *
+ * build.gradle (app):
+ *   implementation(platform("androidx.compose:compose-bom:2024.10.00"))
+ *   implementation("androidx.compose.ui:ui")
+ *   implementation("androidx.compose.foundation:foundation")
+ *   implementation("androidx.activity:activity-compose:1.9.3")
+ *   implementation("androidx.core:core-splashscreen:1.0.1")
+ *
+ * خط عربي اختياري (يُنصح بـ Amiri أو Aref Ruqaa): ضعه في res/font ثم مرره:
+ *   QuranSplashScreen(fontFamily = FontFamily(Font(R.font.amiri_bold)), onFinished = {...})
+ */
+package com.yourapp.splash // غيّر الحزمة لحزمة تطبيقك
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.random.Random
+
+// ───────────────────────── الألوان ─────────────────────────
+private val NightTop = Color(0xFF040A1C)
+private val NightMid = Color(0xFF0A1B38)
+private val NightBottom = Color(0xFF0F2F4A)
+private val Gold = Color(0xFFE8C26A)
+private val GoldDeep = Color(0xFFB8893A)
+private val GoldLight = Color(0xFFFFE9A8)
+private val Emerald = Color(0xFF0E5A45)
+private val EmeraldDark = Color(0xFF073B2E)
+private val Paper = Color(0xFFF6EBCF)
+private val PaperShade = Color(0xFFE3D2A8)
+private val Ink = Color(0xFF6B4E1E)
+
+private const val TAU = 6.2831855f
+
+// ───────────────────────── بيانات الزينة ─────────────────────────
+private class Star(val x: Float, val y: Float, val r: Float, val k: Int, val phase: Float)
+private class Dust(val x: Float, val y: Float, val r: Float, val speed: Int, val phase: Float, val amp: Float)
+
+private val Stars: List<Star> = Random(42).let { rnd ->
+    List(80) {
+        Star(
+            x = rnd.nextFloat(),
+            y = rnd.nextFloat() * 0.85f,
+            r = 0.0012f + rnd.nextFloat() * 0.0028f,
+            k = 2 + rnd.nextInt(6),
+            phase = rnd.nextFloat()
+        )
+    }
+}
+
+private val DustField: List<Dust> = Random(7).let { rnd ->
+    List(36) {
+        Dust(
+            x = rnd.nextFloat(),
+            y = rnd.nextFloat(),
+            r = 0.0015f + rnd.nextFloat() * 0.0035f,
+            speed = 2 + rnd.nextInt(3),
+            phase = rnd.nextFloat(),
+            amp = 0.01f + rnd.nextFloat() * 0.02f
+        )
+    }
+}
+
+// ───────────────────────── دوال مساعدة للحركة ─────────────────────────
+private fun seg(t: Float, s: Float, e: Float): Float = ((t - s) / (e - s)).coerceIn(0f, 1f)
+private fun easeOut(x: Float): Float = 1f - (1f - x) * (1f - x) * (1f - x)
+private fun easeInOut(x: Float): Float = x * x * (3f - 2f * x)
+private fun easeOutBack(x: Float): Float {
+    val c1 = 1.70158f
+    val c3 = c1 + 1f
+    val p = x - 1f
+    return 1f + c3 * p * p * p + c1 * p * p
+}
+
+private fun polar(c: Offset, ang: Float, r: Float) = Offset(c.x + cos(ang) * r, c.y + sin(ang) * r)
+
+// ───────────────────────── الشاشة الرئيسية ─────────────────────────
+@Composable
+fun QuranSplashScreen(
+    modifier: Modifier = Modifier,
+    appNameArabic: String = "القرآن الكريم",
+    bismillah: String = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+    verse: String = "﴿ إِنَّا نَحْنُ نَزَّلْنَا الذِّكْرَ وَإِنَّا لَهُ لَحَافِظُونَ ﴾",
+    fontFamily: FontFamily = FontFamily.Default,
+    onFinished: () -> Unit
+) {
+    val timeline = remember { Animatable(0f) }
+    val exit = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        timeline.animateTo(1f, tween(durationMillis = 5200, easing = LinearEasing))
+        delay(450)
+        exit.animateTo(1f, tween(durationMillis = 450))
+        onFinished()
+    }
+
+    // حركة محيطة مستمرة (نجوم تلمع، دوران المندالا، دوران الطائفين)
+    val infinite = rememberInfiniteTransition(label = "ambient")
+    val ambient by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(24000, easing = LinearEasing), RepeatMode.Restart),
+        label = "ambientValue"
+    )
+
+    val goldBrush = remember { Brush.linearGradient(listOf(GoldLight, Gold, GoldDeep)) }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(NightTop)
+            .graphicsLayer { alpha = 1f - exit.value }
+    ) {
+        val mh = maxHeight
+
+        // ───────────── اللوحة الرئيسية ─────────────
+        Canvas(Modifier.fillMaxSize()) {
+            val t = timeline.value
+            val a = ambient
+            val w = size.width
+            val h = size.height
+            val cx = w / 2f
+
+            // التخطيط
+            val k = w * 0.23f
+            val fh = k * 1.12f
+            val kc = Offset(cx, h * 0.30f)
+            val kBottom = kc.y + fh / 2f
+            val bw = w * 0.60f
+            val bookTop = kBottom + h * 0.06f
+            val mandalaC = Offset(cx, h * 0.40f)
+
+            // مراحل التوقيت
+            val bgIn = easeOut(seg(t, 0f, 0.15f))
+            val moonIn = easeOut(seg(t, 0.05f, 0.30f))
+            val mandalaIn = easeOut(seg(t, 0f, 0.35f))
+            val rayIn = easeOut(seg(t, 0.12f, 0.45f))
+            val kaabaP = seg(t, 0.10f, 0.40f)
+            val kaabaA = easeOut(seg(t, 0.10f, 0.28f))
+            val goldP = easeOut(seg(t, 0.30f, 0.50f))
+            val bookIn = easeOut(seg(t, 0.32f, 0.46f))
+            val openP = easeInOut(seg(t, 0.46f, 0.72f))
+            val linesP = seg(t, 0.66f, 0.90f)
+            val beamP = easeOut(seg(t, 0.52f, 0.80f))
+
+            // 1) خلفية السماء
+            drawRect(Brush.verticalGradient(listOf(NightTop, NightMid, NightBottom)))
+
+            // 2) النجوم
+            for (s in Stars) {
+                val tw = 0.5f + 0.5f * sin(TAU * (a * s.k + s.phase))
+                drawCircle(
+                    color = Color.White,
+                    radius = s.r * w,
+                    center = Offset(s.x * w, s.y * h),
+                    alpha = bgIn * (0.25f + 0.75f * tw)
+                )
+            }
+
+            // 3) الهلال
+            val mc = Offset(w * 0.84f, h * 0.14f)
+            val mr = w * 0.055f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(GoldLight.copy(alpha = 0.35f), Color.Transparent),
+                    center = mc, radius = mr * 3.4f
+                ),
+                radius = mr * 3.4f, center = mc, alpha = moonIn
+            )
+            val full = Path().apply { addOval(Rect(mc, mr)) }
+            val cut = Path().apply { addOval(Rect(Offset(mc.x + mr * 0.5f, mc.y - mr * 0.15f), mr * 0.86f)) }
+            val moon = Path.combine(PathOperation.Difference, full, cut)
+            drawPath(moon, brush = goldBrush, alpha = moonIn)
+
+            // 4) المندالا الهندسية الإسلامية
+            drawMandala(mandalaC, w * 0.62f, a, mandalaIn)
+
+            // 5) أشعة النور من الكعبة
+            val rayLen = w * 1.15f
+            val rays = Path()
+            val n = 14
+            val hw = 0.045f
+            for (i in 0 until n) {
+                val ang = a * TAU + i * TAU / n
+                rays.moveTo(kc.x, kc.y)
+                val p1 = polar(kc, ang - hw, rayLen)
+                val p2 = polar(kc, ang + hw, rayLen)
+                rays.lineTo(p1.x, p1.y)
+                rays.lineTo(p2.x, p2.y)
+                rays.close()
+            }
+            drawPath(
+                rays,
+                brush = Brush.radialGradient(
+                    listOf(GoldLight.copy(alpha = 0.20f), Color.Transparent),
+                    center = kc, radius = rayLen
+                ),
+                alpha = rayIn
+            )
+
+            // 6) هالة ذهبية نابضة خلف الكعبة
+            val pulse = 0.85f + 0.15f * sin(TAU * a * 3f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(Gold.copy(alpha = 0.45f), GoldDeep.copy(alpha = 0.12f), Color.Transparent),
+                    center = kc, radius = w * 0.55f
+                ),
+                radius = w * 0.55f, center = kc, alpha = kaabaA * pulse
+            )
+
+            // 7) عمود النور بين المصحف والكعبة
+            if (beamP > 0f) {
+                val bs = bw * 0.40f
+                val beam = Path().apply {
+                    moveTo(cx - bs * 0.5f, bookTop)
+                    lineTo(cx + bs * 0.5f, bookTop)
+                    lineTo(cx + bs * 1.1f, kBottom)
+                    lineTo(cx - bs * 1.1f, kBottom)
+                    close()
+                }
+                drawPath(
+                    beam,
+                    brush = Brush.verticalGradient(
+                        listOf(GoldLight.copy(alpha = 0.38f), Color.Transparent),
+                        startY = bookTop, endY = kBottom
+                    ),
+                    alpha = beamP
+                )
+            }
+
+            // 8) غبار ذهبي صاعد
+            for (d in DustField) {
+                val y = ((d.y - a * d.speed) % 1f + 1f) % 1f
+                val x = d.x + d.amp * sin(TAU * (a * 3f + d.phase))
+                drawCircle(
+                    color = GoldLight,
+                    radius = d.r * w,
+                    center = Offset(x * w, y * h),
+                    alpha = bgIn * (0.10f + 0.55f * sin(PI.toFloat() * y))
+                )
+            }
+
+            // 9) الكعبة المشرفة
+            val ks = 0.82f + 0.18f * easeOutBack(kaabaP)
+            translate(top = (1f - easeOut(kaabaP)) * h * 0.035f) {
+                scale(ks, ks, pivot = kc) {
+                    drawKaaba(kc, k, kaabaA, goldP, a)
+                }
+            }
+
+            // 10) توهج لحظة فتح المصحف
+            val burst = 0.25f * openP + 0.35f * sin(openP * PI.toFloat())
+            if (burst > 0f) {
+                val bc = Offset(cx, bookTop)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(GoldLight.copy(alpha = 0.55f), Color.Transparent),
+                        center = bc, radius = bw * 0.75f
+                    ),
+                    radius = bw * 0.75f, center = bc, alpha = burst
+                )
+            }
+
+            // 11) المصحف الشريف
+            translate(top = (1f - bookIn) * h * 0.03f) {
+                drawQuranBook(Offset(cx, bookTop), bw, openP, linesP, bookIn)
+            }
+        }
+
+        // ───────────── البسملة (أعلى الشاشة) ─────────────
+        BasicText(
+            text = bismillah,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = mh * 0.07f)
+                .graphicsLayer {
+                    val p = easeOut(seg(timeline.value, 0.15f, 0.35f))
+                    alpha = p
+                    translationY = (1f - p) * -24f
+                },
+            style = TextStyle(
+                color = Gold,
+                fontSize = 22.sp,
+                fontFamily = fontFamily,
+                textAlign = TextAlign.Center
+            )
+        )
+
+        // ───────────── الاسم + الآية ─────────────
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = mh * 0.665f)
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            BasicText(
+                text = appNameArabic,
+                modifier = Modifier.graphicsLayer {
+                    val p = easeOut(seg(timeline.value, 0.70f, 0.90f))
+                    alpha = p
+                    translationY = (1f - p) * 40f
+                    scaleX = 0.9f + 0.1f * p
+                    scaleY = 0.9f + 0.1f * p
+                },
+                style = TextStyle(
+                    brush = goldBrush,
+                    fontSize = 42.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = fontFamily,
+                    textAlign = TextAlign.Center
+                )
+            )
+
+            // فاصل زخرفي
+            Canvas(
+                Modifier
+                    .padding(vertical = 14.dp)
+                    .size(width = 130.dp, height = 12.dp)
+                    .graphicsLayer { alpha = easeOut(seg(timeline.value, 0.78f, 0.92f)) }
+            ) {
+                val cy = size.height / 2f
+                val cxx = size.width / 2f
+                val s = size.height * 0.45f
+                drawLine(
+                    Brush.horizontalGradient(listOf(Color.Transparent, Gold)),
+                    Offset(0f, cy), Offset(cxx - s * 2f, cy), strokeWidth = 2f
+                )
+                drawLine(
+                    Brush.horizontalGradient(listOf(Gold, Color.Transparent)),
+                    Offset(cxx + s * 2f, cy), Offset(size.width, cy), strokeWidth = 2f
+                )
+                rotate(45f, Offset(cxx, cy)) {
+                    drawRect(Gold, Offset(cxx - s, cy - s), Size(s * 2f, s * 2f))
+                }
+            }
+
+            BasicText(
+                text = verse,
+                modifier = Modifier.graphicsLayer {
+                    val p = easeOut(seg(timeline.value, 0.82f, 0.98f))
+                    alpha = p * 0.85f
+                    translationY = (1f - p) * 24f
+                },
+                style = TextStyle(
+                    color = Paper,
+                    fontSize = 16.sp,
+                    fontFamily = fontFamily,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 26.sp
+                )
+            )
+        }
+
+        // ───────────── شريط التحميل ─────────────
+        Canvas(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 56.dp)
+                .size(width = 140.dp, height = 3.dp)
+        ) {
+            val r = CornerRadius(size.height / 2f)
+            val p = seg(timeline.value, 0.08f, 1f)
+            drawRoundRect(Color.White, size = size, cornerRadius = r, alpha = 0.12f)
+            drawRoundRect(
+                brush = Brush.horizontalGradient(listOf(GoldDeep, GoldLight)),
+                size = Size(size.width * p, size.height),
+                cornerRadius = r
+            )
+        }
+    }
+}
+
+// ───────────────────────── المندالا الهندسية ─────────────────────────
+private fun DrawScope.drawMandala(m: Offset, radius: Float, a: Float, alpha: Float) {
+    for (i in 0 until 3) {
+        val r = radius * (0.50f + 0.20f * i) * (0.80f + 0.20f * alpha)
+        val dir = if (i % 2 == 0) 1f else -1f
+        val side = r * sqrt(2f)
+        rotate(dir * a * 360f + i * 15f, m) {
+            for (q in 0..1) {
+                rotate(q * 45f, m) {
+                    drawRect(
+                        color = Gold,
+                        topLeft = Offset(m.x - side / 2f, m.y - side / 2f),
+                        size = Size(side, side),
+                        style = Stroke(width = 1.6f),
+                        alpha = 0.11f * alpha
+                    )
+                }
+            }
+        }
+        drawCircle(Gold, radius = r, center = m, style = Stroke(1.2f), alpha = 0.09f * alpha)
+        // نقاط زخرفية على الحلقة
+        val dots = 16
+        for (j in 0 until dots) {
+            val ang = (if (i % 2 == 0) 1f else -1f) * a * TAU + j * TAU / dots
+            drawCircle(GoldLight, radius = 2.2f, center = polar(m, ang, r), alpha = 0.22f * alpha)
+        }
+    }
+}
+
+// ───────────────────────── الكعبة المشرفة ─────────────────────────
+private fun DrawScope.drawKaaba(c: Offset, k: Float, alpha: Float, goldP: Float, a: Float) {
+    val fw = k
+    val fh = k * 1.12f
+    val d = k * 0.5f
+    val sk = d * 0.38f
+    val x0 = c.x - (fw + d) / 2f
+    val y0 = c.y - fh / 2f + sk / 2f
+    val bottom = y0 + fh
+
+    // مركز المطاف
+    val bc = Offset(x0 + fw / 2f + d / 2f, bottom - sk / 2f)
+    val rx = fw * 1.3f
+    val ry = fw * 0.30f
+
+    // أرضية المطاف: توهج + حلقات
+    drawOval(
+        brush = Brush.radialGradient(
+            listOf(Gold.copy(alpha = 0.30f), Color.Transparent),
+            center = bc, radius = rx * 1.2f
+        ),
+        topLeft = Offset(bc.x - rx * 1.2f, bc.y - ry * 1.4f),
+        size = Size(rx * 2.4f, ry * 2.8f),
+        alpha = alpha
+    )
+    for (i in 0..2) {
+        val s = 1f + 0.22f * i
+        drawOval(
+            color = Gold,
+            topLeft = Offset(bc.x - rx * s, bc.y - ry * s),
+            size = Size(rx * 2f * s, ry * 2f * s),
+            style = Stroke(1.5f),
+            alpha = (0.30f - 0.08f * i) * alpha
+        )
+    }
+
+    // الطائفون (نقاط بيضاء تدور حول الكعبة)
+    fun pilgrims(back: Boolean) {
+        val n = 14
+        for (i in 0 until n) {
+            val ang = a * TAU * 3f + i * TAU / n
+            val sn = sin(ang)
+            if ((sn < 0f) != back) continue
+            val p = Offset(bc.x + cos(ang) * rx * 1.12f, bc.y + sn * ry * 1.12f)
+            val r = k * 0.024f * (0.8f + 0.25f * sn)
+            drawCircle(Color.White, radius = r, center = p, alpha = alpha * (if (back) 0.45f else 0.95f))
+        }
+    }
+    pilgrims(back = true)
+
+    // الوجه الأمامي
+    drawRect(
+        brush = Brush.verticalGradient(
+            listOf(Color(0xFF1B1B20), Color(0xFF050506)), startY = y0, endY = bottom
+        ),
+        topLeft = Offset(x0, y0), size = Size(fw, fh), alpha = alpha
+    )
+    // الوجه الجانبي
+    val side = Path().apply {
+        moveTo(x0 + fw, y0)
+        lineTo(x0 + fw + d, y0 - sk)
+        lineTo(x0 + fw + d, bottom - sk)
+        lineTo(x0 + fw, bottom)
+        close()
+    }
+    drawPath(
+        side,
+        brush = Brush.horizontalGradient(
+            listOf(Color(0xFF0C0C0F), Color(0xFF000000)), startX = x0 + fw, endX = x0 + fw + d
+        ),
+        alpha = alpha
+    )
+    // السطح العلوي
+    val top = Path().apply {
+        moveTo(x0, y0)
+        lineTo(x0 + fw, y0)
+        lineTo(x0 + fw + d, y0 - sk)
+        lineTo(x0 + d, y0 - sk)
+        close()
+    }
+    drawPath(top, color = Color(0xFF2B2B30), alpha = alpha)
+
+    // طيّات الكسوة
+    for (i in 1..5) {
+        val x = x0 + fw * i / 6f
+        drawLine(Color.White, Offset(x, y0), Offset(x, bottom), strokeWidth = 1.2f, alpha = 0.035f * alpha)
+    }
+
+    // الحزام الذهبي
+    val b1 = y0 + fh * 0.15f
+    val b2 = y0 + fh * 0.27f
+    val bandBrush = Brush.horizontalGradient(listOf(GoldDeep, GoldLight, GoldDeep), startX = x0, endX = x0 + fw)
+    drawRect(bandBrush, Offset(x0, b1), Size(fw, b2 - b1), alpha = alpha * goldP)
+    val sideBand = Path().apply {
+        moveTo(x0 + fw, b1)
+        lineTo(x0 + fw + d, b1 - sk)
+        lineTo(x0 + fw + d, b2 - sk)
+        lineTo(x0 + fw, b2)
+        close()
+    }
+    drawPath(
+        sideBand,
+        brush = Brush.horizontalGradient(listOf(GoldDeep, Color(0xFF7A5A22)), startX = x0 + fw, endX = x0 + fw + d),
+        alpha = alpha * goldP
+    )
+    drawLine(
+        Color(0xFF5A3F12), Offset(x0, (b1 + b2) / 2f), Offset(x0 + fw, (b1 + b2) / 2f),
+        strokeWidth = 1.2f, alpha = 0.6f * alpha * goldP
+    )
+
+    // الباب الذهبي
+    val dx0 = x0 + fw * 0.60f
+    val dw = fw * 0.26f
+    val dy0 = y0 + fh * 0.50f
+    val dh = fh * 0.40f
+    drawRoundRect(
+        brush = Brush.verticalGradient(listOf(GoldLight, GoldDeep), startY = dy0, endY = dy0 + dh),
+        topLeft = Offset(dx0, dy0), size = Size(dw, dh),
+        cornerRadius = CornerRadius(3f), alpha = alpha * goldP
+    )
+    drawRoundRect(
+        color = Color(0xFF3A2A0E),
+        topLeft = Offset(dx0 + dw * 0.14f, dy0 + dh * 0.08f),
+        size = Size(dw * 0.72f, dh * 0.84f),
+        cornerRadius = CornerRadius(2f), alpha = alpha * goldP * 0.85f
+    )
+    drawLine(
+        GoldLight, Offset(dx0 + dw / 2f, dy0 + dh * 0.08f), Offset(dx0 + dw / 2f, dy0 + dh * 0.92f),
+        strokeWidth = 1.2f, alpha = alpha * goldP * 0.6f
+    )
+
+    // حواف مضيئة
+    drawLine(Gold, Offset(x0 + fw, y0), Offset(x0 + fw, bottom), strokeWidth = 1.5f, alpha = 0.40f * alpha)
+    drawLine(Gold, Offset(x0, y0), Offset(x0 + fw, y0), strokeWidth = 1.5f, alpha = 0.35f * alpha)
+    drawLine(Gold, Offset(x0 + fw, y0), Offset(x0 + fw + d, y0 - sk), strokeWidth = 1.5f, alpha = 0.30f * alpha)
+
+    pilgrims(back = false)
+}
+
+// ───────────────────────── المصحف الشريف ─────────────────────────
+private fun pagePath(sx: Float, top: Float, ph: Float, pw: Float, dir: Float): Path = Path().apply {
+    moveTo(sx, top + ph * 0.02f)
+    quadraticBezierTo(sx + dir * pw * 0.5f, top - ph * 0.06f, sx + dir * pw, top)
+    lineTo(sx + dir * pw, top + ph)
+    quadraticBezierTo(sx + dir * pw * 0.5f, top + ph * 1.06f, sx, top + ph * 0.98f)
+    close()
+}
+
+private fun DrawScope.drawQuranBook(topPos: Offset, bw: Float, open: Float, lines: Float, alpha: Float) {
+    val sx = topPos.x
+    val y = topPos.y
+    val ph = bw * 0.55f
+    val pageW = bw * 0.40f * open
+    val pad = ph * 0.045f
+    val coverW = lerp(bw * 0.34f, bw * 0.80f, open)
+
+    // ظل
+    drawOval(
+        Color.Black,
+        topLeft = Offset(sx - coverW * 0.55f, y + ph + pad * 0.2f),
+        size = Size(coverW * 1.1f, ph * 0.12f),
+        alpha = 0.35f * alpha
+    )
+
+    // الغلاف الزمردي
+    val coverTL = Offset(sx - coverW / 2f - pad, y - pad)
+    val coverSize = Size(coverW + 2f * pad, ph + 2f * pad)
+    drawRoundRect(
+        brush = Brush.verticalGradient(listOf(Emerald, EmeraldDark), startY = y - pad, endY = y + ph + pad),
+        topLeft = coverTL, size = coverSize,
+        cornerRadius = CornerRadius(pad * 1.2f), alpha = alpha
+    )
+    drawRoundRect(
+        color = Gold,
+        topLeft = Offset(coverTL.x + pad * 0.4f, coverTL.y + pad * 0.4f),
+        size = Size(coverSize.width - pad * 0.8f, coverSize.height - pad * 0.8f),
+        cornerRadius = CornerRadius(pad), style = Stroke(2f), alpha = 0.8f * alpha
+    )
+
+    // ميدالية الغلاف (تختفي عند الفتح)
+    val mA = (1f - open * 1.6f).coerceIn(0f, 1f) * alpha
+    if (mA > 0f) {
+        val center = Offset(sx, y + ph / 2f)
+        val r = coverW * 0.28f
+        drawCircle(Gold, radius = r, center = center, style = Stroke(2.5f), alpha = 0.9f * mA)
+        for (q in 0..1) {
+            rotate(q * 45f, center) {
+                drawRect(
+                    Gold,
+                    topLeft = Offset(center.x - r * 0.7f, center.y - r * 0.7f),
+                    size = Size(r * 1.4f, r * 1.4f),
+                    style = Stroke(2f), alpha = mA
+                )
+            }
+        }
+        drawCircle(GoldLight, radius = r * 0.12f, center = center, alpha = mA)
+    }
+
+    // الصفحات
+    if (open > 0.01f) {
+        for (i in 0..1) {
+            val dir = if (i == 0) -1f else 1f
+            val path = pagePath(sx, y, ph, pageW, dir)
+
+            // سُمك الأوراق
+            translate(left = dir * 4f, top = 5f) {
+                drawPath(pagePath(sx, y, ph, pageW, dir), color = Color(0xFFCDB98A), alpha = alpha)
+            }
+            val sX = min(sx, sx + dir * pageW)
+            val eX = max(sx, sx + dir * pageW)
+            drawPath(
+                path,
+                brush = Brush.horizontalGradient(
+                    colors = if (dir < 0f) listOf(Paper, PaperShade) else listOf(PaperShade, Paper),
+                    startX = sX, endX = eX
+                ),
+                alpha = alpha
+            )
+            drawPath(path, color = GoldDeep, style = Stroke(1.5f), alpha = 0.5f * alpha)
+
+            // رأس السورة
+            if (lines > 0f) {
+                drawRoundRect(
+                    color = GoldDeep,
+                    topLeft = Offset(sx + dir * pageW * 0.5f - pageW * 0.3f, y + ph * 0.06f),
+                    size = Size(pageW * 0.6f, ph * 0.055f),
+                    cornerRadius = CornerRadius(ph * 0.02f),
+                    style = Stroke(1.6f), alpha = lines * alpha * 0.8f
+                )
+            }
+
+            // أسطر الآيات
+            for (l in 0 until 11) {
+                val p = (lines * 14f - l).coerceIn(0f, 1f)
+                if (p <= 0f) continue
+                val ly = y + ph * (0.17f + l * 0.07f)
+                val x1 = sx + dir * pageW * 0.12f
+                val len = 0.76f * p * (if (l % 4 == 3) 0.7f else 1f)
+                val x2 = sx + dir * pageW * (0.12f + len)
+                drawLine(
+                    Ink, Offset(x1, ly), Offset(x2, ly),
+                    strokeWidth = ph * 0.011f, cap = StrokeCap.Round, alpha = 0.6f * alpha
+                )
+            }
+        }
+
+        // ظل الكعب (المنتصف)
+        drawRect(
+            brush = Brush.horizontalGradient(
+                listOf(Color.Transparent, Color.Black.copy(alpha = 0.28f), Color.Transparent),
+                startX = sx - pageW * 0.12f, endX = sx + pageW * 0.12f
+            ),
+            topLeft = Offset(sx - pageW * 0.12f, y),
+            size = Size(pageW * 0.24f, ph),
+            alpha = alpha * open
+        )
+
+        // شريط العلامة
+        drawRect(
+            Color(0xFFB3202A),
+            topLeft = Offset(sx - 4f, y + ph * 0.92f),
+            size = Size(8f, ph * 0.14f * open),
+            alpha = alpha
+        )
+    }
+}

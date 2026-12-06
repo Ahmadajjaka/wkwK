@@ -1,0 +1,16 @@
+{
+  "name": "mamo-islam-functions",
+  "private": true,
+  "description": "Firebase Cloud Functions backend proxy for MAMO AI using Groq GPT",
+  "engines": {
+    "node": "22"
+  },
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test test/index.test.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0"
+  }
+}

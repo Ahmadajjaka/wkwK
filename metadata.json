@@ -1,0 +1,6 @@
+{
+  "name": "سكينة",
+  "description": "تطبيق سكينة الإسلامي الشامل — القرآن الكريم، التلاوات، الأذكار، مواقيت الصلاة والأذان التلقائي، قصص الأنبياء، السيرة النبوية، وأسماء الله الحسنى.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

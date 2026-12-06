@@ -1,0 +1,536 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn() &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (
+          hasVerifiedEmail() &&
+          request.auth.token.email.lower() == 'mohammedmamo2003@gmail.com'
+        ) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidAdminInvite(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.apiKey is string && data.apiKey.size() >= 8 && data.apiKey.size() <= 128 &&
+        (!('labelAr' in data) || data.labelAr == null || (data.labelAr is string && data.labelAr.size() <= 120)) &&
+        data.isActive is bool &&
+        (!('claimedByUid' in data) || data.claimedByUid == null || (data.claimedByUid is string && data.claimedByUid.size() <= 128)) &&
+        (!('claimedAt' in data) || data.claimedAt == null || data.claimedAt is timestamp) &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128;
+    }
+
+    function isValidAdminMember(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.inviteId is string && isValidId(data.inviteId) &&
+        data.apiKey is string && data.apiKey.size() >= 8 && data.apiKey.size() <= 128;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.email is string && data.email.size() <= 254 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['user', 'admin'] &&
+        data.isPro is bool &&
+        data.proPlan is string && data.proPlan.size() <= 40 &&
+        (!('redeemedCodeId' in data) || data.redeemedCodeId == null || (data.redeemedCodeId is string && data.redeemedCodeId.size() <= 128)) &&
+        (!('proExpiresAt' in data) || data.proExpiresAt == null || data.proExpiresAt is timestamp) &&
+        (!('lastSurah' in data) || (data.lastSurah is int && data.lastSurah >= 1 && data.lastSurah <= 114)) &&
+        (!('lastAyah' in data) || (data.lastAyah is int && data.lastAyah >= 1 && data.lastAyah <= 286)) &&
+        (!('lastAudioReciterId' in data) || (data.lastAudioReciterId is string && data.lastAudioReciterId.size() <= 128)) &&
+        (!('lastAudioSurah' in data) || (data.lastAudioSurah is int && data.lastAudioSurah >= 1 && data.lastAudioSurah <= 114)) &&
+        (!('lastAudioPositionMs' in data) || (data.lastAudioPositionMs is int && data.lastAudioPositionMs >= 0)) &&
+        (!('tasbeehTotal' in data) || (data.tasbeehTotal is int && data.tasbeehTotal >= 0)) &&
+        (!('adhanEnabled' in data) || data.adhanEnabled is bool) &&
+        (!('prayerMethod' in data) || (data.prayerMethod is int && data.prayerMethod >= 0 && data.prayerMethod <= 25)) &&
+        (!('languageCode' in data) || data.languageCode in ['ar', 'en']) &&
+        (!('darkTheme' in data) || data.darkTheme is bool) &&
+        (!('approvalStatus' in data) || data.approvalStatus in ['pending', 'approved', 'rejected']) &&
+        (!('approvalNote' in data) || data.approvalNote == null || (data.approvalNote is string && data.approvalNote.size() <= 300)) &&
+        (!('reviewedByUid' in data) || data.reviewedByUid == null || (data.reviewedByUid is string && data.reviewedByUid.size() <= 128)) &&
+        (!('reviewedAt' in data) || data.reviewedAt == null || data.reviewedAt is timestamp);
+    }
+
+    function isValidBookmark(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+        data.itemType in ['quran', 'hadith', 'audio'] &&
+        data.refKey is string && data.refKey.size() >= 1 && data.refKey.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        (!('subtitle' in data) || data.subtitle == null || (data.subtitle is string && data.subtitle.size() <= 400)) &&
+        (!('surahNumber' in data) || (data.surahNumber is int && data.surahNumber >= 0 && data.surahNumber <= 114)) &&
+        (!('ayahNumber' in data) || (data.ayahNumber is int && data.ayahNumber >= 0 && data.ayahNumber <= 286));
+    }
+
+    function isValidAdhkarProgress(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+        data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 64 &&
+        data.completedCount is int && data.completedCount >= 0 && data.completedCount <= 100000 &&
+        data.targetCount is int && data.targetCount >= 1 && data.targetCount <= 100000 &&
+        data.dateKey is string && data.dateKey.size() >= 8 && data.dateKey.size() <= 20;
+    }
+
+    function isValidReciter(data) {
+      return data.nameAr is string && data.nameAr.size() >= 2 && data.nameAr.size() <= 120 &&
+        data.nameEn is string && data.nameEn.size() >= 2 && data.nameEn.size() <= 120 &&
+        data.riwayah is string && data.riwayah.size() >= 2 && data.riwayah.size() <= 80 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 80 &&
+        data.serverBaseUrl is string && data.serverBaseUrl.size() >= 8 && data.serverBaseUrl.size() <= 500 &&
+        (!('imageUrl' in data) || data.imageUrl == null || (data.imageUrl is string && data.imageUrl.size() <= 500)) &&
+        (!('quranComId' in data) || (data.quranComId is int && data.quranComId >= 0 && data.quranComId <= 10000)) &&
+        data.licenseNote is string && data.licenseNote.size() >= 2 && data.licenseNote.size() <= 300 &&
+        data.isActive is bool;
+    }
+
+    function isValidAudioTrack(data) {
+      return data.reciterId is string && data.reciterId.size() >= 1 && data.reciterId.size() <= 128 &&
+        data.reciterNameAr is string && data.reciterNameAr.size() >= 2 && data.reciterNameAr.size() <= 120 &&
+        data.surahNumber is int && data.surahNumber >= 1 && data.surahNumber <= 114 &&
+        data.surahNameAr is string && data.surahNameAr.size() >= 2 && data.surahNameAr.size() <= 80 &&
+        data.riwayah is string && data.riwayah.size() >= 2 && data.riwayah.size() <= 80 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 80 &&
+        data.qualityLabel is string && data.qualityLabel.size() >= 2 && data.qualityLabel.size() <= 40 &&
+        data.audioUrl is string && data.audioUrl.size() >= 8 && data.audioUrl.size() <= 500 &&
+        data.licenseVerified is bool &&
+        data.licenseSource is string && data.licenseSource.size() >= 2 && data.licenseSource.size() <= 300 &&
+        (!('lastCheckedStatus' in data) || (data.lastCheckedStatus is int && data.lastCheckedStatus >= 0 && data.lastCheckedStatus <= 999)) &&
+        data.isActive is bool;
+    }
+
+    function isValidIslamicContent(data) {
+      return data.section in ['prophets', 'seerah', 'names', 'ruqyah', 'ramadan'] &&
+        data.titleAr is string && data.titleAr.size() >= 2 && data.titleAr.size() <= 150 &&
+        (!('titleEn' in data) || data.titleEn == null || (data.titleEn is string && data.titleEn.size() <= 150)) &&
+        data.bodyAr is string && data.bodyAr.size() >= 5 && data.bodyAr.size() <= 12000 &&
+        (!('bodyEn' in data) || data.bodyEn == null || (data.bodyEn is string && data.bodyEn.size() <= 12000)) &&
+        data.sourceRef is string && data.sourceRef.size() >= 2 && data.sourceRef.size() <= 250 &&
+        data.isPublished is bool;
+    }
+
+    function isValidActivationCode(data) {
+      return data.codeLabel is string && data.codeLabel.size() >= 4 && data.codeLabel.size() <= 64 &&
+        data.planTier is string && data.planTier.size() >= 2 && data.planTier.size() <= 40 &&
+        data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 3650 &&
+        data.isActive is bool &&
+        data.isUsed is bool &&
+        (!('usedByUid' in data) || data.usedByUid == null || (data.usedByUid is string && data.usedByUid.size() <= 128)) &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        (!('usedAt' in data) || data.usedAt == null || data.usedAt is timestamp);
+    }
+
+    function isValidAnnouncement(data) {
+      return data.titleAr is string && data.titleAr.size() >= 2 && data.titleAr.size() <= 150 &&
+        data.bodyAr is string && data.bodyAr.size() >= 2 && data.bodyAr.size() <= 1500 &&
+        data.isActive is bool &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128;
+    }
+
+    function isValidAppConfig(data) {
+      return data.latestVersionName is string && data.latestVersionName.size() >= 1 && data.latestVersionName.size() <= 40 &&
+        data.latestVersionCode is int && data.latestVersionCode >= 1 && data.latestVersionCode <= 1000000 &&
+        data.minSupportedVersionCode is int && data.minSupportedVersionCode >= 1 && data.minSupportedVersionCode <= 1000000 &&
+        (!('releaseNotesAr' in data) || data.releaseNotesAr == null || (data.releaseNotesAr is string && data.releaseNotesAr.size() <= 1500)) &&
+        data.maintenanceMode is bool &&
+        (!('proTitleAr' in data) || data.proTitleAr == null || (data.proTitleAr is string && data.proTitleAr.size() <= 80)) &&
+        (!('proMonthlyPriceLabel' in data) || data.proMonthlyPriceLabel == null || (data.proMonthlyPriceLabel is string && data.proMonthlyPriceLabel.size() <= 80)) &&
+        (!('proYearlyPriceLabel' in data) || data.proYearlyPriceLabel == null || (data.proYearlyPriceLabel is string && data.proYearlyPriceLabel.size() <= 80)) &&
+        (!('proRechargePriceAmount' in data) || data.proRechargePriceAmount == null || ((data.proRechargePriceAmount is number) && data.proRechargePriceAmount >= 0 && data.proRechargePriceAmount <= 100000)) &&
+        (!('proCurrency' in data) || data.proCurrency == null || (data.proCurrency is string && data.proCurrency.size() <= 16)) &&
+        (!('proFeaturesAr' in data) || (data.proFeaturesAr is list && data.proFeaturesAr.size() <= 15 && (data.proFeaturesAr.size() == 0 || data.proFeaturesAr[0] is string))) &&
+        (!('proRechargeNotesAr' in data) || data.proRechargeNotesAr == null || (data.proRechargeNotesAr is string && data.proRechargeNotesAr.size() <= 600));
+    }
+
+    function isValidTelemetryLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.eventType in ['usage', 'error'] &&
+        data.moduleName is string && data.moduleName.size() >= 1 && data.moduleName.size() <= 80 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1000;
+    }
+
+    function isValidAppBootstrap(data) {
+      return data.adminBootstrapped is bool &&
+        data.requireApproval is bool &&
+        data.showLoginFingerprints is bool;
+    }
+
+    // Admins allowlist
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid) && (
+        (
+          isAdmin() &&
+          incoming().keys().hasAll(['uid', 'email', 'inviteId', 'apiKey', 'createdAt']) &&
+          incoming().keys().hasOnly(['uid', 'email', 'inviteId', 'apiKey', 'createdAt']) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidAdminMember(incoming())
+        ) ||
+        (
+          hasVerifiedEmail() &&
+          request.auth.uid == adminUid &&
+          incoming().uid == request.auth.uid &&
+          incoming().email == request.auth.token.email.lower() &&
+          incoming().keys().hasAll(['uid', 'email', 'inviteId', 'apiKey', 'createdAt']) &&
+          incoming().keys().hasOnly(['uid', 'email', 'inviteId', 'apiKey', 'createdAt']) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidAdminMember(incoming()) &&
+          exists(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)) &&
+          get(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.isActive == true &&
+          get(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.email.lower() == request.auth.token.email.lower() &&
+          get(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.apiKey == incoming().apiKey
+        )
+      );
+      allow update, delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    // Admin email invites + API keys
+    match /adminInvites/{inviteId} {
+      allow get: if isValidId(inviteId) && (
+        isAdmin() ||
+        (
+          hasVerifiedEmail() &&
+          resource != null &&
+          existing().email.lower() == request.auth.token.email.lower()
+        )
+      );
+      allow list: if isAdmin() || (
+        hasVerifiedEmail() &&
+        existing().email.lower() == request.auth.token.email.lower()
+      );
+      allow create: if isAdmin() &&
+        isValidId(inviteId) &&
+        incoming().keys().hasAll(['email', 'apiKey', 'isActive', 'createdByUid', 'createdAt']) &&
+        incoming().keys().hasOnly(['email', 'apiKey', 'labelAr', 'isActive', 'claimedByUid', 'claimedAt', 'createdByUid', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidAdminInvite(incoming());
+      allow update: if isValidId(inviteId) &&
+        isValidAdminInvite(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid &&
+        (
+          isAdmin() ||
+          (
+            hasVerifiedEmail() &&
+            existing().isActive == true &&
+            existing().email.lower() == request.auth.token.email.lower() &&
+            incoming().email == existing().email &&
+            incoming().apiKey == existing().apiKey &&
+            incoming().isActive == existing().isActive &&
+            incoming().claimedByUid == request.auth.uid &&
+            isValidTimestamp(incoming().claimedAt) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'claimedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(inviteId);
+    }
+
+    // Users collection (PII isolated to owner & admin)
+    match /users/{userId} {
+      allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == request.auth.uid &&
+        incoming().isPro == false &&
+        incoming().proPlan == 'free' &&
+        (
+          (
+            !isAdmin() &&
+            incoming().role == 'user' &&
+            incoming().approvalStatus == 'pending'
+          ) ||
+          (
+            isAdmin() &&
+            incoming().role in ['user', 'admin'] &&
+            incoming().approvalStatus in ['pending', 'approved', 'rejected']
+          )
+        ) &&
+        incoming().keys().hasAll(['userId', 'email', 'displayName', 'role', 'isPro', 'proPlan', 'approvalStatus', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'userId', 'email', 'displayName', 'role', 'isPro', 'proPlan',
+          'approvalStatus', 'approvalNote', 'reviewedByUid', 'reviewedAt',
+          'redeemedCodeId', 'proExpiresAt', 'lastSurah', 'lastAyah',
+          'lastAudioReciterId', 'lastAudioSurah', 'lastAudioPositionMs',
+          'tasbeehTotal', 'adhanEnabled', 'prayerMethod', 'languageCode',
+          'darkTheme', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == userId &&
+            incoming().isPro == existing().isPro &&
+            incoming().role == existing().role &&
+            incoming().proPlan == existing().proPlan &&
+            ((!('approvalStatus' in existing()) && !('approvalStatus' in incoming())) || incoming().approvalStatus == existing().approvalStatus) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'lastSurah', 'lastAyah',
+              'lastAudioReciterId', 'lastAudioSurah', 'lastAudioPositionMs',
+              'tasbeehTotal', 'adhanEnabled', 'prayerMethod', 'languageCode',
+              'darkTheme', 'updatedAt'
+            ])
+          ) ||
+          (
+            request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            ((!('approvalStatus' in existing()) && !('approvalStatus' in incoming())) || incoming().approvalStatus == existing().approvalStatus) &&
+            incoming().isPro == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'isPro', 'proPlan', 'redeemedCodeId', 'proExpiresAt', 'updatedAt'
+            ]) &&
+            incoming().redeemedCodeId is string &&
+            isValidId(incoming().redeemedCodeId) &&
+            exists(/databases/$(database)/documents/activationCodes/$(incoming().redeemedCodeId)) &&
+            get(/databases/$(database)/documents/activationCodes/$(incoming().redeemedCodeId)).data.isActive == true &&
+            get(/databases/$(database)/documents/activationCodes/$(incoming().redeemedCodeId)).data.isUsed == false &&
+            getAfter(/databases/$(database)/documents/activationCodes/$(incoming().redeemedCodeId)).data.isUsed == true &&
+            getAfter(/databases/$(database)/documents/activationCodes/$(incoming().redeemedCodeId)).data.usedByUid == request.auth.uid
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+
+      // User bookmarks subcollection
+      match /bookmarks/{bookmarkId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+          isValidId(bookmarkId) &&
+          request.auth.uid == userId &&
+          incoming().keys().hasAll(['userId', 'itemType', 'refKey', 'title', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'itemType', 'refKey', 'title', 'subtitle', 'surahNumber', 'ayahNumber', 'createdAt']) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidBookmark(incoming());
+        allow update: if isSignedIn() &&
+          isValidId(bookmarkId) &&
+          request.auth.uid == userId &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidBookmark(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subtitle', 'surahNumber', 'ayahNumber']);
+        allow delete: if isSignedIn() && isValidId(bookmarkId) && request.auth.uid == userId;
+      }
+
+      // User Adhkar progress subcollection
+      match /adhkarProgress/{entryId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+          isValidId(entryId) &&
+          request.auth.uid == userId &&
+          incoming().keys().hasAll(['userId', 'categoryId', 'completedCount', 'targetCount', 'dateKey', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'categoryId', 'completedCount', 'targetCount', 'dateKey', 'updatedAt']) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidAdhkarProgress(incoming());
+        allow update: if isSignedIn() &&
+          isValidId(entryId) &&
+          request.auth.uid == userId &&
+          incoming().userId == existing().userId &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidAdhkarProgress(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['completedCount', 'targetCount', 'dateKey', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(entryId) && request.auth.uid == userId;
+      }
+    }
+
+    // Admin-managed Reciters catalog
+    match /reciters/{reciterId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && (existing().isActive == true || isAdmin());
+      allow create: if isAdmin() &&
+        isValidId(reciterId) &&
+        incoming().keys().hasAll(['nameAr', 'nameEn', 'riwayah', 'category', 'serverBaseUrl', 'licenseNote', 'isActive', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['nameAr', 'nameEn', 'riwayah', 'category', 'serverBaseUrl', 'imageUrl', 'quranComId', 'licenseNote', 'isActive', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidReciter(incoming());
+      allow update: if isAdmin() &&
+        isValidId(reciterId) &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidReciter(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nameAr', 'nameEn', 'riwayah', 'category', 'serverBaseUrl', 'imageUrl', 'quranComId', 'licenseNote', 'isActive', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(reciterId);
+    }
+
+    // Admin-managed Quran Audio Tracks
+    match /audioTracks/{trackId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && (existing().isActive == true || isAdmin());
+      allow create: if isAdmin() &&
+        isValidId(trackId) &&
+        incoming().keys().hasAll(['reciterId', 'reciterNameAr', 'surahNumber', 'surahNameAr', 'riwayah', 'category', 'qualityLabel', 'audioUrl', 'licenseVerified', 'licenseSource', 'isActive', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['reciterId', 'reciterNameAr', 'surahNumber', 'surahNameAr', 'riwayah', 'category', 'qualityLabel', 'audioUrl', 'licenseVerified', 'licenseSource', 'lastCheckedStatus', 'isActive', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidAudioTrack(incoming());
+      allow update: if isAdmin() &&
+        isValidId(trackId) &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidAudioTrack(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['reciterId', 'reciterNameAr', 'surahNumber', 'surahNameAr', 'riwayah', 'category', 'qualityLabel', 'audioUrl', 'licenseVerified', 'licenseSource', 'lastCheckedStatus', 'isActive', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(trackId);
+    }
+
+    // Admin-managed Islamic content
+    match /islamicContent/{contentId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && (existing().isPublished == true || isAdmin());
+      allow create: if isAdmin() &&
+        isValidId(contentId) &&
+        incoming().keys().hasAll(['section', 'titleAr', 'bodyAr', 'sourceRef', 'isPublished', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['section', 'titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'sourceRef', 'isPublished', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidIslamicContent(incoming());
+      allow update: if isAdmin() &&
+        isValidId(contentId) &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidIslamicContent(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['section', 'titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'sourceRef', 'isPublished', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(contentId);
+    }
+
+    // Activation codes for MAMO PRO
+    match /activationCodes/{codeId} {
+      allow get: if isSignedIn() && isValidId(codeId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(codeId) &&
+        incoming().isUsed == false &&
+        incoming().keys().hasAll(['codeLabel', 'planTier', 'durationDays', 'isActive', 'isUsed', 'createdByUid', 'createdAt']) &&
+        incoming().keys().hasOnly(['codeLabel', 'planTier', 'durationDays', 'isActive', 'isUsed', 'usedByUid', 'createdByUid', 'createdAt', 'usedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidActivationCode(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(codeId) &&
+        isValidActivationCode(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid &&
+        (
+          isAdmin() ||
+          (
+            existing().isActive == true &&
+            existing().isUsed == false &&
+            incoming().isUsed == true &&
+            incoming().usedByUid == request.auth.uid &&
+            incoming().codeLabel == existing().codeLabel &&
+            incoming().planTier == existing().planTier &&
+            incoming().durationDays == existing().durationDays &&
+            incoming().isActive == existing().isActive &&
+            isValidTimestamp(incoming().usedAt) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isUsed', 'usedByUid', 'usedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(codeId);
+    }
+
+    // Announcements
+    match /announcements/{announcementId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && (existing().isActive == true || isAdmin());
+      allow create: if isAdmin() &&
+        isValidId(announcementId) &&
+        incoming().keys().hasAll(['titleAr', 'bodyAr', 'isActive', 'createdByUid', 'createdAt']) &&
+        incoming().keys().hasOnly(['titleAr', 'bodyAr', 'isActive', 'createdByUid', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidAnnouncement(incoming());
+      allow update: if isAdmin() &&
+        isValidId(announcementId) &&
+        incoming().createdAt == existing().createdAt &&
+        isValidAnnouncement(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['titleAr', 'bodyAr', 'isActive']);
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    // Global app version & Pro features/pricing config
+    match /appConfig/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(configId) &&
+        incoming().keys().hasAll(['latestVersionName', 'latestVersionCode', 'minSupportedVersionCode', 'maintenanceMode', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'latestVersionName', 'latestVersionCode', 'minSupportedVersionCode',
+          'releaseNotesAr', 'maintenanceMode',
+          'proTitleAr', 'proMonthlyPriceLabel', 'proYearlyPriceLabel',
+          'proRechargePriceAmount', 'proCurrency', 'proFeaturesAr', 'proRechargeNotesAr',
+          'updatedAt'
+        ]) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidAppConfig(incoming());
+      allow delete: if false;
+    }
+
+    // Public non-PII admin bootstrap, approval gate & login fingerprint visibility flags
+    match /appBootstrap/{bootstrapId} {
+      allow get: if bootstrapId == 'public';
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(bootstrapId) &&
+        bootstrapId == 'public' &&
+        incoming().keys().hasAll(['adminBootstrapped', 'requireApproval', 'showLoginFingerprints', 'updatedAt']) &&
+        incoming().keys().hasOnly(['adminBootstrapped', 'requireApproval', 'showLoginFingerprints', 'updatedAt']) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidAppBootstrap(incoming());
+      allow delete: if false;
+    }
+
+    // Telemetry and usage logs
+    match /telemetryLogs/{logId} {
+      allow get, list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(logId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'eventType', 'moduleName', 'message', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'eventType', 'moduleName', 'message', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTelemetryLog(incoming());
+      allow update, delete: if isAdmin() && isValidId(logId);
+    }
+  }
+}
