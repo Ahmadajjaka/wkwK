@@ -1,3 +1,4 @@
+
 package com.example.data.repository
 
 import com.example.BuildConfig
@@ -25,191 +26,323 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
 data class GroqChatMessage(
-  val role: String,
-  val content: String
+    val role: String,
+    val content: String
 )
 
 data class BackendAuthHeaders(
-  val firebaseIdToken: String? = null,
-  val appCheckToken: String? = null
+    val firebaseIdToken: String? = null,
+    val appCheckToken: String? = null
 )
 
 class MamoAiRepository(
-  private val client: OkHttpClient = defaultOkHttpClient,
-  private val endpointUrl: String = BuildConfig.MAMO_AI_PROXY_URL,
-  private val authHeaderProvider: suspend () -> BackendAuthHeaders = { fetchFirebaseAuthHeaders() }
+    private val client: OkHttpClient = defaultOkHttpClient,
+    private val endpointUrl: String = BuildConfig.MAMO_AI_PROXY_URL,
+    private val authHeaderProvider: suspend () -> BackendAuthHeaders = {
+        fetchFirebaseAuthHeaders()
+    }
 ) {
 
-  fun streamAnswer(
-    question: String,
-    history: List<GroqChatMessage> = emptyList()
-  ): Flow<String> = flow {
-    val targetUrl = endpointUrl.trim()
-    if (!targetUrl.startsWith("https://") && !targetUrl.startsWith("http://127.0.0.1") && !targetUrl.startsWith("http://10.0.2.2")) {
-      throw IllegalStateException("عنوان الخادم الخلفي للمساعد الذكي غير صالح.")
-    }
+    fun streamAnswer(
+        question: String,
+        history: List<GroqChatMessage> = emptyList()
+    ): Flow<String> = flow {
 
-    val headers = authHeaderProvider()
-    if (headers.firebaseIdToken.isNullOrBlank() && headers.appCheckToken.isNullOrBlank()) {
-      throw IllegalStateException(
-        "يرجى تسجيل الدخول بحساب Google أو التأكد من تفعيل التحقق الأمني للتطبيق للاتصال بالخادم الخلفي."
-      )
-    }
+        val targetUrl = endpointUrl.trim()
 
-    val payloadJson = buildRequestPayload(question = question, history = history)
-    val requestBuilder = Request.Builder()
-      .url(targetUrl)
-      .addHeader("Content-Type", "application/json")
-      .addHeader("Accept", "text/event-stream")
-      .post(payloadJson.toString().toRequestBody(JSON_MEDIA_TYPE))
-
-    headers.firebaseIdToken?.takeIf { it.isNotBlank() }?.let { token ->
-      requestBuilder.addHeader("Authorization", "Bearer $token")
-    }
-    headers.appCheckToken?.takeIf { it.isNotBlank() }?.let { appCheck ->
-      requestBuilder.addHeader("X-Firebase-AppCheck", appCheck)
-    }
-
-    val request = requestBuilder.build()
-    val accumulated = StringBuilder()
-
-    withTimeout(60_000L) {
-      client.newCall(request).execute().use { response ->
-        if (!response.isSuccessful) {
-          val errorBody = response.body?.string().orEmpty()
-          throw IOException(parseHttpError(response.code, errorBody))
+        if (!targetUrl.startsWith("https://")) {
+            throw IllegalStateException(
+                "عنوان خادم الذكاء الاصطناعي غير صالح."
+            )
         }
 
-        val body = response.body ?: throw IOException("استجابة فارغة من الخادم الخلفي.")
-        val contentType = response.header("Content-Type").orEmpty()
+        val headers = authHeaderProvider()
 
-        if (contentType.contains("application/json", ignoreCase = true)) {
-          val fullText = extractNonStreamingContent(body.string())
-          if (fullText.isNotBlank()) {
-            accumulated.append(fullText)
-            emit(accumulated.toString())
-          }
-        } else {
-          val source = body.source()
-          while (currentCoroutineContext().isActive && !source.exhausted()) {
-            val line = source.readUtf8Line() ?: break
-            if (!line.startsWith("data:")) continue
-            val data = line.removePrefix("data:").trim()
-            if (data.isEmpty()) continue
-            if (data == "[DONE]") break
+        val firebaseToken = headers.firebaseIdToken
+            ?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException(
+                "يرجى تسجيل الدخول أولاً للاتصال بالمساعد الذكي."
+            )
 
-            val deltaContent = extractStreamingDeltaContent(data)
-            if (deltaContent.isNotEmpty()) {
-              accumulated.append(deltaContent)
-              emit(accumulated.toString())
+        val payloadJson = buildRequestPayload(
+            question = question,
+            history = history
+        )
+
+        val requestBuilder = Request.Builder()
+            .url(targetUrl)
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Accept", "text/event-stream, application/json")
+            .addHeader("Authorization", "Bearer $firebaseToken")
+            .post(
+                payloadJson.toString().toRequestBody(JSON_MEDIA_TYPE)
+            )
+
+        headers.appCheckToken
+            ?.takeIf { it.isNotBlank() }
+            ?.let { token ->
+                requestBuilder.addHeader(
+                    "X-Firebase-AppCheck",
+                    token
+                )
             }
-          }
-        }
-      }
-    }
 
-    if (accumulated.isBlank()) {
-      throw IllegalStateException("لم يُرجع الخادم الخلفي استجابة نصية. يرجى المحاولة مرة أخرى.")
-    }
-  }.flowOn(Dispatchers.IO)
+        val request = requestBuilder.build()
+        val accumulated = StringBuilder()
 
-  internal fun buildRequestPayload(
-    question: String,
-    history: List<GroqChatMessage> = emptyList()
-  ): JSONObject {
-    val historyArray = JSONArray().apply {
-      history.takeLast(8).forEach { msg ->
-        if (msg.content.isNotBlank() && (msg.role == "user" || msg.role == "assistant")) {
-          put(
-            JSONObject().apply {
-              put("role", msg.role)
-              put("content", msg.content)
+        withTimeout(60_000L) {
+
+            client.newCall(request).execute().use { response ->
+
+                if (!response.isSuccessful) {
+                    val errorBody = response.body?.string().orEmpty()
+                    throw IOException(
+                        parseHttpError(response.code, errorBody)
+                    )
+                }
+
+                val body = response.body
+                    ?: throw IOException(
+                        "استجابة فارغة من خادم الذكاء الاصطناعي."
+                    )
+
+                val contentType = response.header("Content-Type").orEmpty()
+
+                if (
+                    contentType.contains(
+                        "application/json",
+                        ignoreCase = true
+                    )
+                ) {
+
+                    val fullText = extractNonStreamingContent(
+                        body.string()
+                    )
+
+                    if (fullText.isNotBlank()) {
+                        accumulated.append(fullText)
+                        emit(accumulated.toString())
+                    }
+
+                } else {
+
+                    val source = body.source()
+
+                    while (
+                        currentCoroutineContext().isActive &&
+                        !source.exhausted()
+                    ) {
+
+                        val line = source.readUtf8Line() ?: break
+
+                        if (!line.startsWith("data:")) continue
+
+                        val data = line.removePrefix("data:").trim()
+
+                        if (data.isEmpty()) continue
+                        if (data == "[DONE]") break
+
+                        val delta = extractStreamingDeltaContent(data)
+
+                        if (delta.isNotEmpty()) {
+                            accumulated.append(delta)
+                            emit(accumulated.toString())
+                        }
+                    }
+                }
             }
-          )
         }
-      }
-    }
 
-    return JSONObject().apply {
-      put("question", question)
-      put("history", historyArray)
-    }
-  }
-
-  private fun extractStreamingDeltaContent(jsonLine: String): String {
-    return runCatching {
-      val root = JSONObject(jsonLine)
-      val choices = root.optJSONArray("choices") ?: return ""
-      if (choices.length() == 0) return ""
-      val delta = choices.optJSONObject(0)?.optJSONObject("delta") ?: return ""
-      if (delta.isNull("content")) "" else delta.optString("content", "")
-    }.getOrDefault("")
-  }
-
-  private fun extractNonStreamingContent(rawJson: String): String {
-    return runCatching {
-      val root = JSONObject(rawJson)
-      val choices = root.optJSONArray("choices") ?: return ""
-      if (choices.length() == 0) return ""
-      val msg = choices.optJSONObject(0)?.optJSONObject("message") ?: return ""
-      if (msg.isNull("content")) "" else msg.optString("content", "")
-    }.getOrDefault("")
-  }
-
-  private fun parseHttpError(code: Int, errorBody: String): String {
-    val parsedMessage = runCatching {
-      JSONObject(errorBody).optJSONObject("error")?.optString("message").orEmpty()
-    }.getOrDefault("")
-
-    return when (code) {
-      401, 403 -> parsedMessage.ifBlank {
-        "تعذر التحقق من صلاحية الجلسة أو App Check مع الخادم الخلفي."
-      }
-      404 -> "دالة الخادم الخلفي (mamoAiChat) غير منشورة بعد على Firebase Functions."
-      429 -> "تم تجاوز الحد المسموح للطلبات مؤقتاً. يرجى المحاولة بعد قليل."
-      503 -> parsedMessage.ifBlank {
-        "الخادم الخلفي بانتظار ضبط سر GROQ_API_KEY على Firebase Secret Manager."
-      }
-      else -> parsedMessage.ifBlank { "تعذر الاتصال بالخادم الخلفي (رمز الخطأ: $code)." }
-    }
-  }
-
-  companion object {
-    private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-
-    private val defaultOkHttpClient: OkHttpClient by lazy {
-      OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
-        .build()
-    }
-
-    private suspend fun fetchFirebaseAuthHeaders(): BackendAuthHeaders {
-      val idToken = withTimeoutOrNull(4_000L) {
-        runCatching {
-          Firebase.auth.currentUser?.getIdToken(false)?.awaitOrNull()?.token
-        }.getOrNull()
-      }
-      val appCheckToken = withTimeoutOrNull(4_000L) {
-        runCatching {
-          FirebaseAppCheck.getInstance().getAppCheckToken(false).awaitOrNull()?.token
-        }.getOrNull()
-      }
-      return BackendAuthHeaders(firebaseIdToken = idToken, appCheckToken = appCheckToken)
-    }
-
-    private suspend fun <T> Task<T>.awaitOrNull(): T? =
-      suspendCancellableCoroutine { cont ->
-        addOnSuccessListener { result ->
-          if (cont.isActive) cont.resume(result)
+        if (accumulated.isBlank()) {
+            throw IllegalStateException(
+                "لم تصل إجابة من خادم الذكاء الاصطناعي. تحقق من إعدادات Cloudflare وNumes."
+            )
         }
-        addOnFailureListener {
-          if (cont.isActive) cont.resume(null)
+
+    }.flowOn(Dispatchers.IO)
+
+    internal fun buildRequestPayload(
+        question: String,
+        history: List<GroqChatMessage> = emptyList()
+    ): JSONObject {
+
+        val historyArray = JSONArray().apply {
+
+            history.takeLast(8).forEach { msg ->
+
+                if (
+                    msg.content.isNotBlank() &&
+                    (msg.role == "user" || msg.role == "assistant")
+                ) {
+
+                    put(
+                        JSONObject().apply {
+                            put("role", msg.role)
+                            put("content", msg.content)
+                        }
+                    )
+                }
+            }
         }
-        addOnCanceledListener {
-          if (cont.isActive) cont.resume(null)
+
+        return JSONObject().apply {
+            put("question", question)
+            put("history", historyArray)
         }
-      }
-  }
+    }
+
+    private fun extractStreamingDeltaContent(
+        jsonLine: String
+    ): String {
+
+        return runCatching {
+
+            val root = JSONObject(jsonLine)
+            val choices = root.optJSONArray("choices") ?: return ""
+
+            if (choices.length() == 0) return ""
+
+            val delta = choices.optJSONObject(0)
+                ?.optJSONObject("delta")
+                ?: return ""
+
+            if (delta.isNull("content")) {
+                ""
+            } else {
+                delta.optString("content", "")
+            }
+
+        }.getOrDefault("")
+    }
+
+    private fun extractNonStreamingContent(
+        rawJson: String
+    ): String {
+
+        return runCatching {
+
+            val root = JSONObject(rawJson)
+            val choices = root.optJSONArray("choices") ?: return ""
+
+            if (choices.length() == 0) return ""
+
+            val message = choices.optJSONObject(0)
+                ?.optJSONObject("message")
+                ?: return ""
+
+            if (message.isNull("content")) {
+                ""
+            } else {
+                message.optString("content", "")
+            }
+
+        }.getOrDefault("")
+    }
+
+    private fun parseHttpError(
+        code: Int,
+        errorBody: String
+    ): String {
+
+        val parsedMessage = runCatching {
+            val root = JSONObject(errorBody)
+
+            root.optJSONObject("error")
+                ?.optString("message")
+                ?.takeIf { it.isNotBlank() }
+                ?: root.optString("error")
+        }.getOrDefault("")
+
+        return when (code) {
+
+            400 -> parsedMessage.ifBlank {
+                "بيانات الطلب غير صحيحة."
+            }
+
+            401 -> "انتهت صلاحية تسجيل الدخول. أعد تسجيل الدخول."
+
+            403 -> "رفض الخادم الطلب بسبب التحقق الأمني."
+
+            404 -> "مسار Cloudflare Worker غير موجود. تحقق من رابط /chat."
+
+            429 -> "طلبات كثيرة جداً. حاول مجدداً بعد قليل."
+
+            500, 502 -> parsedMessage.ifBlank {
+                "حدث خطأ داخل خادم الذكاء الاصطناعي."
+            }
+
+            503 -> parsedMessage.ifBlank {
+                "خدمة Numes AI غير متاحة مؤقتاً."
+            }
+
+            else -> parsedMessage.ifBlank {
+                "تعذر الاتصال بالخادم. رمز الخطأ: $code"
+            }
+        }
+    }
+
+    companion object {
+
+        private val JSON_MEDIA_TYPE =
+            "application/json; charset=utf-8".toMediaType()
+
+        private val defaultOkHttpClient: OkHttpClient by lazy {
+
+            OkHttpClient.Builder()
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .writeTimeout(20, TimeUnit.SECONDS)
+                .build()
+        }
+
+        private suspend fun fetchFirebaseAuthHeaders(): BackendAuthHeaders {
+
+            val idToken = withTimeoutOrNull(4_000L) {
+
+                runCatching {
+                    Firebase.auth.currentUser
+                        ?.getIdToken(false)
+                        ?.awaitOrNull()
+                        ?.token
+                }.getOrNull()
+            }
+
+            val appCheckToken = withTimeoutOrNull(4_000L) {
+
+                runCatching {
+                    FirebaseAppCheck.getInstance()
+                        .getAppCheckToken(false)
+                        .awaitOrNull()
+                        ?.token
+                }.getOrNull()
+            }
+
+            return BackendAuthHeaders(
+                firebaseIdToken = idToken,
+                appCheckToken = appCheckToken
+            )
+        }
+
+        private suspend fun <T> Task<T>.awaitOrNull(): T? =
+            suspendCancellableCoroutine { continuation ->
+
+                addOnSuccessListener { result ->
+                    if (continuation.isActive) {
+                        continuation.resume(result)
+                    }
+                }
+
+                addOnFailureListener {
+                    if (continuation.isActive) {
+                        continuation.resume(null)
+                    }
+                }
+
+                addOnCanceledListener {
+                    if (continuation.isActive) {
+                        continuation.resume(null)
+                    }
+                }
+            }
+    }
 }
