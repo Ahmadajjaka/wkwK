@@ -95,6 +95,20 @@ jobs:
 
           test -s "$HOME/.android/debug.keystore"
 
+      - name: Copy permanent key to Gradle location
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cp "$HOME/.android/debug.keystore" \
+            "$GITHUB_WORKSPACE/debug.keystore"
+
+          chmod 600 "$GITHUB_WORKSPACE/debug.keystore"
+
+          test -s "$GITHUB_WORKSPACE/debug.keystore"
+
+          echo "Signing key copied to Gradle expected location."
+
       - name: Show signing fingerprints
         shell: bash
         run: |
@@ -107,11 +121,17 @@ jobs:
       - name: Locate Android SDK
         shell: bash
         run: |
+          set -euo pipefail
+
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           test -d "$SDK"
+
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+
+          SDKMANAGER="$(find "$SDK/cmdline-tools" \
+            -type f -name sdkmanager | head -n 1)"
+
           test -n "$SDKMANAGER"
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
 
@@ -131,11 +151,16 @@ jobs:
             "build-tools;36.1.0"
 
       - name: Make Gradle executable
+        shell: bash
         run: chmod +x ./gradlew
 
       - name: Build APK with permanent key
         shell: bash
         run: |
+          set -euo pipefail
+
+          test -s "$GITHUB_WORKSPACE/debug.keystore"
+
           ./gradlew \
             --no-daemon \
             --no-configuration-cache \
@@ -146,6 +171,8 @@ jobs:
         id: apk
         shell: bash
         run: |
+          set -euo pipefail
+
           APK_PATH="$(find app/build/outputs/apk/debug \
             -type f -name '*.apk' | head -n 1)"
 
@@ -158,6 +185,8 @@ jobs:
           cp "$APK_PATH" release/Sakina-debug.apk
 
           echo "path=release/Sakina-debug.apk" >> "$GITHUB_OUTPUT"
+
+          ls -lh release/Sakina-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
