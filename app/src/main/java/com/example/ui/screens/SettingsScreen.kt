@@ -90,7 +90,9 @@ fun SettingsScreen(
   onStartFullPreload: () -> Unit,
   onDeleteDatabaseAndReset: () -> Unit,
   onNavigatePro: () -> Unit,
-  onSignOut: () -> Unit
+  onSignOut: () -> Unit,
+  onUpdateOfflineReminder: (String, Boolean) -> Unit = { _, _ -> },
+  onTestSpiritualReminder: () -> Unit = {}
 ) {
   val extras = MamoThemeExtras.colors
   var showDeleteConfirmDialog by remember { mutableStateOf(false) }
@@ -352,6 +354,85 @@ fun SettingsScreen(
       }
     }
 
+    // Offline Spiritual & Quranic Reminders Card (Works outside app without internet)
+    item {
+      Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, extras.goldAccent.copy(alpha = 0.4f)),
+        elevation = CardDefaults.cardElevation(3.dp),
+        modifier = Modifier.fillMaxWidth().testTag("settings_offline_reminders_card")
+      ) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          Text(
+            text = if (isArabic) "التذكيرات الدينية بدون إنترنت (أحمد نوار المامو)" else "Offline Spiritual Reminders",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+          )
+          Text(
+            text = if (isArabic) {
+              "تعمل خارج التطبيق وبدون إنترنت، والضغط على «موافق» في الإشعار يفتح السورة أو الذكر مباشرة."
+            } else {
+              "Works offline outside the app; tapping Agree in any notification opens the target Surah or Adhkar directly."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+          SettingsReminderToggleRow(
+            label = if (isArabic) "أصبحنا وأصبح الملك لله + أذكار الصباح" else "Morning Adhkar & Salawat",
+            checked = localSettings.morningAdhkarReminderEnabled,
+            tag = "settings_rem_morning",
+            onCheckedChange = { onUpdateOfflineReminder("morning", it) }
+          )
+          SettingsReminderToggleRow(
+            label = if (isArabic) "عطر فمك بالصلاة على النبي محمد ﷺ (دورياً)" else "Periodic Salawat Reminder",
+            checked = localSettings.salawatPeriodicReminderEnabled,
+            tag = "settings_rem_salawat",
+            onCheckedChange = { onUpdateOfflineReminder("salawat", it) }
+          )
+          SettingsReminderToggleRow(
+            label = if (isArabic) "تذكير آية الكرسي يومياً" else "Daily Ayah Al-Kursi Reminder",
+            checked = localSettings.dailyAyahKursiReminderEnabled,
+            tag = "settings_rem_kursi",
+            onCheckedChange = { onUpdateOfflineReminder("kursi", it) }
+          )
+          SettingsReminderToggleRow(
+            label = if (isArabic) "سورة الملك ليلاً وأذكار المساء" else "Nightly Surah Al-Mulk & Evening Adhkar",
+            checked = localSettings.eveningAndMulkReminderEnabled,
+            tag = "settings_rem_mulk_evening",
+            onCheckedChange = { onUpdateOfflineReminder("evening_mulk", it) }
+          )
+          SettingsReminderToggleRow(
+            label = if (isArabic) "سورة الكهف كل يوم جمعة" else "Friday Surah Al-Kahf Reminder",
+            checked = localSettings.fridayKahfReminderEnabled,
+            tag = "settings_rem_kahf",
+            onCheckedChange = { onUpdateOfflineReminder("kahf", it) }
+          )
+          SettingsReminderToggleRow(
+            label = if (isArabic) "تنبيه الأيام المباركة (رجب، عرفة، ليلة القدر...)" else "Blessed Hijri Days Alerts",
+            checked = localSettings.blessedDaysReminderEnabled,
+            tag = "settings_rem_blessed",
+            onCheckedChange = { onUpdateOfflineReminder("blessed", it) }
+          )
+          OutlinedButton(
+            onClick = onTestSpiritualReminder,
+            shape = RoundedCornerShape(50),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("settings_test_spiritual_reminder_button")
+          ) {
+            Icon(Icons.Filled.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(if (isArabic) "إرسال إشعار تجريبي مع زر «موافق»" else "Send Test Notification with Agree Action")
+          }
+        }
+      }
+    }
+
     // Room Offline Preload Center (Moved here from HomeScreen)
     item {
       OfflineDatabasePreloadCard(
@@ -510,6 +591,31 @@ fun SettingsScreen(
           Text(if (isArabic) "إلغاء" else "Cancel")
         }
       }
+    )
+  }
+}
+
+@Composable
+private fun SettingsReminderToggleRow(
+  label: String,
+  checked: Boolean,
+  tag: String,
+  onCheckedChange: (Boolean) -> Unit
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.bodyMedium,
+      modifier = Modifier.weight(1f).padding(end = 8.dp)
+    )
+    Switch(
+      checked = checked,
+      onCheckedChange = onCheckedChange,
+      modifier = Modifier.testTag(tag)
     )
   }
 }

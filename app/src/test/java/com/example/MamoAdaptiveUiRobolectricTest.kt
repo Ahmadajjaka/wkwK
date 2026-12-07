@@ -947,16 +947,16 @@ class MamoAdaptiveUiRobolectricTest {
       }
     }
     composeRule.waitForIdle()
-    // Prophets with cartoon image, expand, and 5-page paginated reader
+    // Prophets with cartoon image, expand, and 10-page paginated reader
     composeRule.onNodeWithTag("story_image_prophet_01_adam").assertIsDisplayed()
     composeRule.onNodeWithTag("story_expand_prophet_01_adam").performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("prophet_page_indicator_prophet_01_adam")
-      .assertTextContains("الصفحة 1 من 5")
+      .assertTextContains("الصفحة 1 من 10")
     composeRule.onNodeWithTag("prophet_next_page_prophet_01_adam").performScrollTo().performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("prophet_page_indicator_prophet_01_adam")
-      .assertTextContains("الصفحة 2 من 5")
+      .assertTextContains("الصفحة 2 من 10")
 
     // Seerah tab
     composeRule.onNodeWithTag("islamic_tab_seerah").performScrollTo().performClick()

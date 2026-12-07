@@ -25,10 +25,12 @@ class BootRescheduleReceiver : BroadcastReceiver() {
     if (!valid) return
 
     PrayerNotificationScheduler.ensureNotificationChannel(context)
+    SakinaOfflineSpiritualReminders.ensureChannels(context)
     val pendingResult = goAsync()
     CoroutineScope(Dispatchers.IO).launch {
       try {
         PrayerNotificationScheduler.ensureAlwaysOnDefaultSchedule(context.applicationContext)
+        SakinaOfflineSpiritualReminders.syncAllSchedules(context.applicationContext)
       } finally {
         pendingResult.finish()
       }

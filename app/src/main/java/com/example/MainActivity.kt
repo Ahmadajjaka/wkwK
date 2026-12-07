@@ -80,6 +80,7 @@ import com.example.ui.components.QuranAudioFullPlayerSheet
 import com.example.ui.components.QuranAudioMiniPlayerBar
 import com.example.ui.components.SakinaAutoAdhanConsentDialog
 import com.example.ui.components.VoiceOrb3D
+import com.example.ui.screens.AchievementsDashboardScreen
 import com.example.ui.screens.AdhkarTasbeehScreen
 import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.ApprovalPendingScreen
@@ -110,8 +111,10 @@ import com.example.ui.viewmodel.PrayerQiblaViewModel
 import com.example.ui.viewmodel.QuranAudioViewModel
 import com.example.ui.viewmodel.QuranViewModel
 import com.example.util.AppStrings
+import com.example.util.MamoTimeZoneHelper
 import com.example.util.PrayerNotificationScheduler
 import com.example.util.SakinaDailyDesignerMessages
+import com.example.util.SakinaOfflineSpiritualReminders
 import com.example.util.SakinaPermissionStep
 import com.example.util.SakinaPermissionsHelper
 import com.example.voice.OfflineVoiceAssistantViewModel
@@ -119,6 +122,7 @@ import com.example.voice.ScreenFieldUpdateEvent
 import com.example.voice.VoiceActionBridge
 import com.example.voice.VoiceAssistantPhase
 import com.example.voice.VoiceScreenContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -137,6 +141,16 @@ import kotlinx.serialization.Serializable
 @Serializable data object AdminRoute
 @Serializable data object CounterRoute
 @Serializable data object SunnahRoute
+@Serializable data object AchievementsRoute
+
+private data class PendingNotificationDeepLink(
+  val nonce: Long,
+  val route: String,
+  val surah: Int,
+  val page: Int,
+  val adhkarCategory: String,
+  val worshipField: String
+)
 
 class MainActivity : ComponentActivity() {
   private val mainViewModel: MainViewModel by lazy {
@@ -144,6 +158,27 @@ class MainActivity : ComponentActivity() {
   }
   private var hasStoppedSinceActive = false
   private var onMemoryPressureTrim: (() -> Unit)? = null
+  private val pendingDeepLinkState = mutableStateOf<PendingNotificationDeepLink?>(null)
+
+  private fun parseNotificationDeepLink(intent: Intent?) {
+    val route = intent?.getStringExtra(SakinaOfflineSpiritualReminders.EXTRA_TARGET_ROUTE)
+      ?.takeIf { it.isNotBlank() } ?: return
+    pendingDeepLinkState.value = PendingNotificationDeepLink(
+      nonce = System.nanoTime(),
+      route = route,
+      surah = intent.getIntExtra(SakinaOfflineSpiritualReminders.EXTRA_TARGET_SURAH, 0),
+      page = intent.getIntExtra(SakinaOfflineSpiritualReminders.EXTRA_TARGET_PAGE, 0),
+      adhkarCategory = intent.getStringExtra(SakinaOfflineSpiritualReminders.EXTRA_TARGET_ADHKAR).orEmpty(),
+      worshipField = intent.getStringExtra(SakinaOfflineSpiritualReminders.EXTRA_WORSHIP_FIELD).orEmpty()
+    )
+    intent.removeExtra(SakinaOfflineSpiritualReminders.EXTRA_TARGET_ROUTE)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    parseNotificationDeepLink(intent)
+  }
 
   override fun onTrimMemory(level: Int) {
     super.onTrimMemory(level)
@@ -174,6 +209,7 @@ class MainActivity : ComponentActivity() {
     enableEdgeToEdge()
     // Configure Firebase App Check before any Firestore / AI Logic access
     configureAppCheck(this, intent)
+    parseNotificationDeepLink(intent)
 
     setContent {
       val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
@@ -184,15 +220,22 @@ class MainActivity : ComponentActivity() {
       }
 
       val introGateState by mainViewModel.introGateState.collectAsStateWithLifecycle()
+      val pendingDeepLink by pendingDeepLinkState
       var showSakinaWelcome by rememberSaveable { mutableStateOf(true) }
       var welcomeDismissedDayKey by rememberSaveable { mutableStateOf("") }
 
-      LaunchedEffect(introGateState, localSettings.lastWelcomeDayKey, todayKey) {
-        val unseenToday = localSettings.lastWelcomeDayKey.isNotBlank() &&
-          localSettings.lastWelcomeDayKey != todayKey &&
-          welcomeDismissedDayKey != todayKey
-        if (introGateState == IntroSplashGateState.SHOW_INTRO || unseenToday) {
-          showSakinaWelcome = true
+      LaunchedEffect(introGateState, localSettings.lastWelcomeDayKey, todayKey, pendingDeepLink) {
+        if (pendingDeepLink != null) {
+          welcomeDismissedDayKey = todayKey
+          showSakinaWelcome = false
+          mainViewModel.markDailyWelcomeSeenToday()
+        } else {
+          val unseenToday = localSettings.lastWelcomeDayKey.isNotBlank() &&
+            localSettings.lastWelcomeDayKey != todayKey &&
+            welcomeDismissedDayKey != todayKey
+          if (introGateState == IntroSplashGateState.SHOW_INTRO || unseenToday) {
+            showSakinaWelcome = true
+          }
         }
       }
 
@@ -265,6 +308,8 @@ class MainActivity : ComponentActivity() {
                 isDarkTheme = darkTheme,
                 selectedThemeStyle = selectedThemeStyle,
                 mainViewModel = mainViewModel,
+                pendingDeepLink = pendingDeepLink,
+                onConsumeDeepLink = { pendingDeepLinkState.value = null },
                 onRegisterTrimMemory = { cb -> onMemoryPressureTrim = cb }
               )
             }
@@ -281,6 +326,8 @@ private fun MamoAuthenticatedApp(
   isDarkTheme: Boolean,
   selectedThemeStyle: MamoAppThemeStyle,
   mainViewModel: MainViewModel,
+  pendingDeepLink: PendingNotificationDeepLink? = null,
+  onConsumeDeepLink: () -> Unit = {},
   onRegisterTrimMemory: ((() -> Unit)?) -> Unit = {}
 ) {
   val context = LocalContext.current
@@ -288,6 +335,7 @@ private fun MamoAuthenticatedApp(
   val navController = rememberNavController()
   val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
   val localSettings by mainViewModel.localSettings.collectAsStateWithLifecycle()
+  val weeklyAiEvaluation by mainViewModel.weeklyAiEvaluation.collectAsStateWithLifecycle()
   val preloadState by mainViewModel.preloadState.collectAsStateWithLifecycle()
   val dailyInspiration by mainViewModel.dailyInspiration.collectAsStateWithLifecycle()
   val dailyDesignerMessage by mainViewModel.dailyDesignerMessage.collectAsStateWithLifecycle()
@@ -304,8 +352,12 @@ private fun MamoAuthenticatedApp(
 
   val lifecycleOwner = LocalLifecycleOwner.current
 
-  LaunchedEffect(localSettings.autoAdhanConsentAccepted, permissionStatus.allEssentialGranted) {
-    if ((!localSettings.autoAdhanConsentAccepted || !permissionStatus.allEssentialGranted) && !autoPromptTriggered) {
+  LaunchedEffect(Unit) {
+    val persisted = runCatching {
+      com.example.data.local.UserPreferencesStore(context.applicationContext).settingsFlow.first()
+    }.getOrNull()
+    val shownOnce = persisted?.autoAdhanPromptShownOnce ?: localSettings.autoAdhanPromptShownOnce
+    if (!shownOnce && !autoPromptTriggered) {
       autoPromptTriggered = true
       showAutoAdhanDialog = true
     }
@@ -506,6 +558,37 @@ private fun MamoAuthenticatedApp(
     navController.navigate(SurahReaderRoute(surahNumber = leadSurah, initialPage = targetPage)) {
       launchSingleTop = true
     }
+  }
+
+  LaunchedEffect(pendingDeepLink?.nonce) {
+    val dl = pendingDeepLink ?: return@LaunchedEffect
+    if (dl.worshipField.isNotBlank()) {
+      mainViewModel.markWorshipFieldDone(dl.worshipField)
+    }
+    when (dl.route) {
+      SakinaOfflineSpiritualReminders.ROUTE_SURAH -> {
+        if (dl.surah == 2 && dl.page > 0) {
+          openPageReader(dl.page)
+        } else if (dl.surah > 0) {
+          openSurahReader(dl.surah)
+        } else if (dl.page > 0) {
+          openPageReader(dl.page)
+        } else {
+          navigateTopLevel(QuranRoute)
+        }
+      }
+      SakinaOfflineSpiritualReminders.ROUTE_ADHKAR -> {
+        voiceAdhkarCategoryOverride = dl.adhkarCategory.ifBlank { "morning" }
+        navController.navigate(AdhkarRoute) { launchSingleTop = true }
+      }
+      SakinaOfflineSpiritualReminders.ROUTE_COUNTER -> {
+        navController.navigate(CounterRoute) { launchSingleTop = true }
+      }
+      SakinaOfflineSpiritualReminders.ROUTE_QURAN -> {
+        navigateTopLevel(QuranRoute)
+      }
+    }
+    onConsumeDeepLink()
   }
 
   val latestUiState by rememberUpdatedState(uiState)
@@ -904,7 +987,27 @@ private fun MamoAuthenticatedApp(
                 statusBanner = uiState.statusBanner,
                 designerMessage = dailyDesignerMessage,
                 autoAdhanConsentAccepted = localSettings.autoAdhanConsentAccepted,
-                onOpenAutoAdhanConsent = { showAutoAdhanDialog = true }
+                onOpenAutoAdhanConsent = { showAutoAdhanDialog = true },
+                weeklyScore = weeklyAiEvaluation.weeklyScore,
+                onNavigateAchievements = { navController.navigate(AchievementsRoute) },
+                blessedDayAlert = if (localSettings.blessedDaysReminderEnabled) {
+                  SakinaOfflineSpiritualReminders.findActiveOrUpcomingBlessedDay(
+                    timeZone = MamoTimeZoneHelper.resolveTimeZone(localSettings.cityTimeZoneId)
+                  )
+                } else null,
+                onOpenBlessedDayTarget = { alert ->
+                  when (alert.targetRoute) {
+                    SakinaOfflineSpiritualReminders.ROUTE_SURAH -> {
+                      if (alert.targetSurah > 0) openSurahReader(alert.targetSurah)
+                      else if (alert.targetPage > 0) openPageReader(alert.targetPage)
+                    }
+                    SakinaOfflineSpiritualReminders.ROUTE_ADHKAR -> {
+                      voiceAdhkarCategoryOverride = alert.targetAdhkarCategory.ifBlank { "morning" }
+                      navController.navigate(AdhkarRoute)
+                    }
+                    else -> navigateTopLevel(QuranRoute)
+                  }
+                }
               )
             }
 
@@ -1115,7 +1218,8 @@ private fun MamoAuthenticatedApp(
                   voiceState.activeScreen == VoiceScreenContext.MORE,
                 onNavigateSettings = { navController.navigate(SettingsRoute) },
                 onNavigateSunnah = { navController.navigate(SunnahRoute) },
-                onNavigatePrayers = { navController.navigate(PrayerQiblaRoute) }
+                onNavigatePrayers = { navController.navigate(PrayerQiblaRoute) },
+                onNavigateAchievements = { navController.navigate(AchievementsRoute) }
               )
             }
 
@@ -1149,7 +1253,18 @@ private fun MamoAuthenticatedApp(
                 onSignOut = {
                   if (uiState.isGuestMode) mainViewModel.exitGuestToSignIn()
                   else mainViewModel.signOut()
-                }
+                },
+                onUpdateOfflineReminder = { kind, enabled ->
+                  when (kind) {
+                    "morning" -> mainViewModel.updateOfflineReminderSettings(morningAdhkar = enabled)
+                    "salawat" -> mainViewModel.updateOfflineReminderSettings(salawatPeriodic = enabled)
+                    "kursi" -> mainViewModel.updateOfflineReminderSettings(dailyAyahKursi = enabled)
+                    "evening_mulk" -> mainViewModel.updateOfflineReminderSettings(eveningAndMulk = enabled)
+                    "kahf" -> mainViewModel.updateOfflineReminderSettings(fridayKahf = enabled)
+                    "blessed" -> mainViewModel.updateOfflineReminderSettings(blessedDays = enabled)
+                  }
+                },
+                onTestSpiritualReminder = { mainViewModel.triggerSampleSpiritualNotification() }
               )
             }
 
@@ -1222,7 +1337,40 @@ private fun MamoAuthenticatedApp(
                 isVoiceListeningHere = voiceState.phase == VoiceAssistantPhase.LISTENING &&
                   voiceState.activeScreen == VoiceScreenContext.ISLAMIC_CONTENT,
                 completedSunnahIds = localSettings.completedSunnahIdsForDate(todayDateKey),
-                onToggleSunnahCompleted = { itemId -> mainViewModel.toggleDailySunnahItem(itemId) }
+                onToggleSunnahCompleted = { itemId -> mainViewModel.toggleDailySunnahItem(itemId) },
+                prophetStoryProgress = localSettings.parsedProphetProgress(),
+                onSaveProphetStoryPage = { storyId, pageIdx ->
+                  mainViewModel.saveProphetStoryPage(storyId, pageIdx)
+                }
+              )
+            }
+
+            composable<AchievementsRoute> {
+              AchievementsDashboardScreen(
+                isArabic = isArabic,
+                evaluation = weeklyAiEvaluation,
+                onBack = { navController.popBackStack() },
+                onSetTodayPrayers = { count -> mainViewModel.setTodayPrayersCompleted(count) },
+                onToggleWorshipField = { field -> mainViewModel.toggleTodayWorshipField(field) },
+                onAddSalawat10 = { mainViewModel.incrementTodaySalawat(10) },
+                onExecuteAiAction = { target ->
+                  when (target) {
+                    "prayers" -> navigateTopLevel(PrayerQiblaRoute)
+                    "surah_18" -> openSurahReader(18)
+                    "ayah_kursi" -> openPageReader(42)
+                    "surah_67" -> openSurahReader(67)
+                    "quran" -> openPageReader(localSettings.lastPage)
+                    "adhkar_morning" -> {
+                      voiceAdhkarCategoryOverride = "morning"
+                      navController.navigate(AdhkarRoute)
+                    }
+                    "adhkar_evening" -> {
+                      voiceAdhkarCategoryOverride = "evening"
+                      navController.navigate(AdhkarRoute)
+                    }
+                    "tasbeeh" -> navController.navigate(CounterRoute)
+                  }
+                }
               )
             }
 
@@ -1457,12 +1605,13 @@ private fun MamoAuthenticatedApp(
       onApprove = {
         permissionWalkthroughActive = false
         showAutoAdhanDialog = false
-        mainViewModel.acceptAutoAdhanConsent()
+        mainViewModel.acceptAutoAdhanConsent(startOfflineDownload = true)
         prayerViewModel.forceRescheduleWorkManagerAlerts()
       },
       onLater = {
         permissionWalkthroughActive = false
         showAutoAdhanDialog = false
+        mainViewModel.dismissAutoAdhanPromptOnce()
       }
     )
   }

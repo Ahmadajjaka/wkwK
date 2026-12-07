@@ -105,7 +105,16 @@ data class LocalAppSettings(
   val verifiedAdminUid: String = "",
   val verifiedAdminEmail: String = "",
   val verifiedAdminRole: String = "",
-  val verifiedAdminAtMs: Long = 0L
+  val verifiedAdminAtMs: Long = 0L,
+  val autoAdhanPromptShownOnce: Boolean = false,
+  val prophetStoryProgressJson: String = "{}",
+  val morningAdhkarReminderEnabled: Boolean = true,
+  val eveningAndMulkReminderEnabled: Boolean = true,
+  val fridayKahfReminderEnabled: Boolean = true,
+  val dailyAyahKursiReminderEnabled: Boolean = true,
+  val salawatPeriodicReminderEnabled: Boolean = true,
+  val blessedDaysReminderEnabled: Boolean = true,
+  val worshipLogJson: String = "{}"
 ) {
   fun enabledPrayerKeys(): Set<String> =
     perPrayerEnabledCsv.split(",").map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
@@ -114,6 +123,15 @@ data class LocalAppSettings(
     if (dailySunnahDateKey != dateKey || dailySunnahCompletedCsv.isBlank()) return emptySet()
     return dailySunnahCompletedCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
   }
+
+  fun parsedProphetProgress(): Map<String, Int> = runCatching {
+    val obj = JSONObject(prophetStoryProgressJson.ifBlank { "{}" })
+    buildMap {
+      obj.keys().forEach { key ->
+        put(key, obj.optInt(key, 0).coerceAtLeast(0))
+      }
+    }
+  }.getOrDefault(emptyMap())
 
   fun isOfflineAdminAttestedFor(uid: String?, email: String?, isEmailVerified: Boolean): Boolean {
     if (uid.isNullOrBlank() || email.isNullOrBlank() || !isEmailVerified) return false
@@ -215,7 +233,17 @@ class UserPreferencesStore(private val context: Context) {
       verifiedAdminUid = prefs[KEY_VERIFIED_ADMIN_UID] ?: "",
       verifiedAdminEmail = prefs[KEY_VERIFIED_ADMIN_EMAIL] ?: "",
       verifiedAdminRole = prefs[KEY_VERIFIED_ADMIN_ROLE] ?: "",
-      verifiedAdminAtMs = prefs[KEY_VERIFIED_ADMIN_AT_MS] ?: 0L
+      verifiedAdminAtMs = prefs[KEY_VERIFIED_ADMIN_AT_MS] ?: 0L,
+      autoAdhanPromptShownOnce = prefs[KEY_AUTO_ADHAN_PROMPT_SHOWN_ONCE]
+        ?: (prefs[KEY_AUTO_ADHAN_CONSENT_ACCEPTED] ?: false),
+      prophetStoryProgressJson = prefs[KEY_PROPHET_STORY_PROGRESS_JSON] ?: "{}",
+      morningAdhkarReminderEnabled = prefs[KEY_MORNING_ADHKAR_REMINDER] ?: true,
+      eveningAndMulkReminderEnabled = prefs[KEY_EVENING_MULK_REMINDER] ?: true,
+      fridayKahfReminderEnabled = prefs[KEY_FRIDAY_KAHF_REMINDER] ?: true,
+      dailyAyahKursiReminderEnabled = prefs[KEY_DAILY_AYAH_KURSI_REMINDER] ?: true,
+      salawatPeriodicReminderEnabled = prefs[KEY_SALAWAT_PERIODIC_REMINDER] ?: true,
+      blessedDaysReminderEnabled = prefs[KEY_BLESSED_DAYS_REMINDER] ?: true,
+      worshipLogJson = prefs[KEY_WORSHIP_LOG_JSON] ?: "{}"
     )
   }
 
@@ -229,9 +257,88 @@ class UserPreferencesStore(private val context: Context) {
   suspend fun updateAutoAdhanConsentAccepted(accepted: Boolean) {
     context.mamoDataStore.edit { prefs ->
       prefs[KEY_AUTO_ADHAN_CONSENT_ACCEPTED] = accepted
+      prefs[KEY_AUTO_ADHAN_PROMPT_SHOWN_ONCE] = true
       if (accepted) {
         prefs[KEY_ADHAN_ENABLED] = true
       }
+    }
+  }
+
+  suspend fun markAutoAdhanPromptShownOnce() {
+    context.mamoDataStore.edit { prefs ->
+      prefs[KEY_AUTO_ADHAN_PROMPT_SHOWN_ONCE] = true
+    }
+  }
+
+  suspend fun updateProphetStoryPage(storyId: String, pageIndex: Int) {
+    val cleanId = storyId.trim()
+    if (cleanId.isBlank()) return
+    context.mamoDataStore.edit { prefs ->
+      val obj = runCatching {
+        JSONObject((prefs[KEY_PROPHET_STORY_PROGRESS_JSON] ?: "{}").ifBlank { "{}" })
+      }.getOrElse { JSONObject() }
+      obj.put(cleanId, pageIndex.coerceIn(0, 9))
+      prefs[KEY_PROPHET_STORY_PROGRESS_JSON] = obj.toString()
+    }
+  }
+
+  suspend fun updateOfflineSpiritualReminders(
+    morningAdhkar: Boolean? = null,
+    eveningAndMulk: Boolean? = null,
+    fridayKahf: Boolean? = null,
+    dailyAyahKursi: Boolean? = null,
+    salawatPeriodic: Boolean? = null,
+    blessedDays: Boolean? = null
+  ) {
+    context.mamoDataStore.edit { prefs ->
+      if (morningAdhkar != null) prefs[KEY_MORNING_ADHKAR_REMINDER] = morningAdhkar
+      if (eveningAndMulk != null) prefs[KEY_EVENING_MULK_REMINDER] = eveningAndMulk
+      if (fridayKahf != null) prefs[KEY_FRIDAY_KAHF_REMINDER] = fridayKahf
+      if (dailyAyahKursi != null) prefs[KEY_DAILY_AYAH_KURSI_REMINDER] = dailyAyahKursi
+      if (salawatPeriodic != null) prefs[KEY_SALAWAT_PERIODIC_REMINDER] = salawatPeriodic
+      if (blessedDays != null) prefs[KEY_BLESSED_DAYS_REMINDER] = blessedDays
+    }
+  }
+
+  suspend fun recordWorshipActivity(
+    dateKey: String,
+    prayersCompletedSet: Int? = null,
+    markFieldTrue: String? = null,
+    toggleField: String? = null,
+    incrementField: Pair<String, Int>? = null
+  ) {
+    val cleanDate = dateKey.trim()
+    if (cleanDate.isBlank()) return
+    context.mamoDataStore.edit { prefs ->
+      val root = runCatching {
+        JSONObject((prefs[KEY_WORSHIP_LOG_JSON] ?: "{}").ifBlank { "{}" })
+      }.getOrElse { JSONObject() }
+      val dayObj = root.optJSONObject(cleanDate) ?: JSONObject()
+
+      if (prayersCompletedSet != null) {
+        dayObj.put("prayers", prayersCompletedSet.coerceIn(0, 5))
+      }
+      if (!markFieldTrue.isNullOrBlank()) {
+        dayObj.put(markFieldTrue, true)
+      }
+      if (!toggleField.isNullOrBlank()) {
+        val current = dayObj.optBoolean(toggleField, false)
+        dayObj.put(toggleField, !current)
+      }
+      if (incrementField != null && incrementField.first.isNotBlank()) {
+        val prev = dayObj.optInt(incrementField.first, 0)
+        dayObj.put(incrementField.first, (prev + incrementField.second).coerceAtLeast(0))
+      }
+
+      root.put(cleanDate, dayObj)
+      // Prune entries older than the most recent 30 sorted date keys
+      val sortedKeys = buildList {
+        root.keys().forEach { add(it) }
+      }.sortedDescending()
+      if (sortedKeys.size > 30) {
+        sortedKeys.drop(30).forEach { root.remove(it) }
+      }
+      prefs[KEY_WORSHIP_LOG_JSON] = root.toString()
     }
   }
 
@@ -766,5 +873,14 @@ class UserPreferencesStore(private val context: Context) {
     val KEY_VERIFIED_ADMIN_EMAIL = stringPreferencesKey("verified_admin_email")
     val KEY_VERIFIED_ADMIN_ROLE = stringPreferencesKey("verified_admin_role")
     val KEY_VERIFIED_ADMIN_AT_MS = longPreferencesKey("verified_admin_at_ms")
+    val KEY_AUTO_ADHAN_PROMPT_SHOWN_ONCE = booleanPreferencesKey("auto_adhan_prompt_shown_once")
+    val KEY_PROPHET_STORY_PROGRESS_JSON = stringPreferencesKey("prophet_story_progress_json")
+    val KEY_MORNING_ADHKAR_REMINDER = booleanPreferencesKey("morning_adhkar_reminder_enabled")
+    val KEY_EVENING_MULK_REMINDER = booleanPreferencesKey("evening_mulk_reminder_enabled")
+    val KEY_FRIDAY_KAHF_REMINDER = booleanPreferencesKey("friday_kahf_reminder_enabled")
+    val KEY_DAILY_AYAH_KURSI_REMINDER = booleanPreferencesKey("daily_ayah_kursi_reminder_enabled")
+    val KEY_SALAWAT_PERIODIC_REMINDER = booleanPreferencesKey("salawat_periodic_reminder_enabled")
+    val KEY_BLESSED_DAYS_REMINDER = booleanPreferencesKey("blessed_days_reminder_enabled")
+    val KEY_WORSHIP_LOG_JSON = stringPreferencesKey("worship_log_json")
   }
 }

@@ -277,16 +277,22 @@ internal fun buildStory(
   sourceRef: String,
   illustrationRes: Int,
   pages: List<ProphetStoryPage>
-): IllustratedIslamicStory = IllustratedIslamicStory(
-  id = id,
-  section = "prophets",
-  orderIndex = orderIndex,
-  titleAr = titleAr,
-  subtitleAr = subtitleAr,
-  summaryAr = summaryAr,
-  fullStoryAr = pages.joinToString("\n\n") { "◆ ${it.chapterTitleAr}\n${it.bodyAr}" },
-  lessonsAr = lessonsAr,
-  sourceRef = sourceRef,
-  illustrationRes = illustrationRes,
-  pages = pages
-)
+): IllustratedIslamicStory {
+  val extraPages = ProphetsExtendedPages1.byStoryId[id] ?: ProphetsExtendedPages2.byStoryId[id].orEmpty()
+  val allPages = (pages + extraPages)
+    .distinctBy { it.pageNumber }
+    .sortedBy { it.pageNumber }
+  return IllustratedIslamicStory(
+    id = id,
+    section = "prophets",
+    orderIndex = orderIndex,
+    titleAr = titleAr,
+    subtitleAr = subtitleAr,
+    summaryAr = summaryAr,
+    fullStoryAr = allPages.joinToString("\n\n") { "◆ ${it.chapterTitleAr}\n${it.bodyAr}" },
+    lessonsAr = lessonsAr,
+    sourceRef = sourceRef,
+    illustrationRes = illustrationRes,
+    pages = allPages
+  )
+}

@@ -28,10 +28,12 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PersonOutline
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.WbTwilight
@@ -94,6 +96,7 @@ import com.example.ui.theme.sakinaCornerArabesqueBorder
 import com.example.ui.viewmodel.AudioPlayerUiState
 import com.example.ui.viewmodel.PrayerQiblaUiState
 import com.example.util.AppStrings
+import com.example.util.BlessedDayAlert
 import com.example.util.MamoTimeZoneHelper
 import com.example.util.MasjidShowcaseResolver
 import com.example.util.SakinaDailyDesignerMessages
@@ -156,7 +159,11 @@ fun HomeScreen(
     SakinaDailyDesignerMessages.currentDateKey()
   ),
   autoAdhanConsentAccepted: Boolean = false,
-  onOpenAutoAdhanConsent: () -> Unit = {}
+  onOpenAutoAdhanConsent: () -> Unit = {},
+  weeklyScore: Int = 0,
+  onNavigateAchievements: () -> Unit = {},
+  blessedDayAlert: BlessedDayAlert? = null,
+  onOpenBlessedDayTarget: (BlessedDayAlert) -> Unit = {}
 ) {
   val extras = MamoThemeExtras.colors
   val context = LocalContext.current
@@ -851,6 +858,125 @@ fun HomeScreen(
               fontWeight = FontWeight.Bold,
               color = EmeraldDeep,
               modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+            )
+          }
+        }
+      }
+    }
+
+    // 5b. Active or Upcoming Blessed Hijri Day Card
+    if (blessedDayAlert != null) {
+      item {
+        Card(
+          shape = RoundedCornerShape(18.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)),
+          border = BorderStroke(1.2.dp, extras.goldAccent.copy(alpha = 0.7f)),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clickable { onOpenBlessedDayTarget(blessedDayAlert) }
+            .testTag("home_blessed_day_card")
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+          ) {
+            SakinaOctagonMedallion(text = "☽", size = 38.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+              Text(
+                text = blessedDayAlert.titleAr,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+              )
+              Text(
+                text = blessedDayAlert.bodyAr,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+            FilledTonalButton(
+              onClick = { onOpenBlessedDayTarget(blessedDayAlert) },
+              shape = RoundedCornerShape(50),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+              modifier = Modifier.testTag("home_blessed_day_approve_button")
+            ) {
+              Text(if (isArabic) "موافق" else "Open", fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+      }
+    }
+
+    // 5c. Achievements & Offline Local AI Weekly Commitment Summary Card
+    item {
+      Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.2.dp, extras.goldAccent.copy(alpha = 0.55f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp)
+          .clickable { onNavigateAchievements() }
+          .testTag("home_achievements_ai_card")
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+          Surface(
+            shape = CircleShape,
+            color = EmeraldPrimary.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, extras.goldAccent.copy(alpha = 0.65f)),
+            modifier = Modifier.size(44.dp)
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Filled.EmojiEvents,
+                contentDescription = if (isArabic) "لوحة الإنجازات" else "Achievements",
+                tint = extras.goldAccent
+              )
+            }
+          }
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              Icon(Icons.Filled.Psychology, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(16.dp))
+              Text(
+                text = if (isArabic) "لوحة الإنجازات والذكاء الاصطناعي المحلي" else "Achievements & Local AI Coach",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+              )
+            }
+            Text(
+              text = if (isArabic) {
+                "التزامك الأسبوعي: $weeklyScore / 100 • اضغط لعرض التقييم والاقتراحات"
+              } else {
+                "Weekly commitment score: $weeklyScore / 100 • Tap for insights"
+              },
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+          Surface(
+            shape = RoundedCornerShape(50),
+            color = EmeraldPrimary
+          ) {
+            Text(
+              text = "$weeklyScore%",
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.Bold,
+              color = WarmIvoryBackground,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
             )
           }
         }

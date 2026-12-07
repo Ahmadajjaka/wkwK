@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -113,7 +114,7 @@ fun SakinaAutoAdhanConsentDialog(
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-              text = if (isArabic) "أذونات الأذان التلقائي الكامل" else "Automatic Full-Screen Adhan Setup",
+              text = if (isArabic) "تجهيز القرآن والأذان التلقائي" else "Offline Quran & Auto-Adhan Setup",
               style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.Bold,
               color = WarmIvoryBackground,
@@ -146,14 +147,37 @@ fun SakinaAutoAdhanConsentDialog(
         ) {
           Text(
             text = if (isArabic) {
-              "بالضغط على «موافق»، سيطلب التطبيق الأذونات اللازمة بالترتيب ليؤذن المؤذن في الثانية المحددة وتظهر شاشة الأذان بملء الشاشة فوق القفل حتى عند إغلاق التطبيق."
+              "بالضغط على «موافق»، يبدأ تحميل قاعدة بيانات القرآن الكريم والأذان للعمل بدون إنترنت وتُطلب الأذونات اللازمة مرة واحدة ليعمل المؤذن والأذكار خارج التطبيق."
             } else {
-              "Tap Agree to grant each required permission in order so Adhan sounds at the exact second and opens full-screen over the lock screen even when the app is closed."
+              "Tap Agree to download the offline Quran & Adhan database and grant the one-time permissions so Adhan and daily reminders work reliably offline."
             },
             style = MaterialTheme.typography.bodySmall,
             color = Color(0xFF1F2B24),
             textAlign = TextAlign.Center
           )
+
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = EmeraldPrimary.copy(alpha = 0.11f),
+            border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.65f)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .semantics(mergeDescendants = true) {}
+              .testTag("auto_adhan_offline_db_banner")
+          ) {
+            Text(
+              text = if (isArabic) {
+                "✦ تحميل قاعدة بيانات القرآن الكريم (114 سورة) والأذان والتذكيرات بدون إنترنت عند الضغط على «موافق»"
+              } else {
+                "✦ Preloads Offline Quran (114 Surahs), Adhan Audio & Daily Reminders upon Agree"
+              },
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.Bold,
+              color = EmeraldDeep,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+          }
 
           // Sequential 4-Permission Checklist
           Column(

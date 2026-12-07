@@ -11,15 +11,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -48,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,8 +63,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,7 +106,9 @@ fun IslamicContentScreen(
   onVoiceMicClick: () -> Unit = {},
   isVoiceListeningHere: Boolean = false,
   completedSunnahIds: Set<String> = emptySet(),
-  onToggleSunnahCompleted: (String) -> Unit = {}
+  onToggleSunnahCompleted: (String) -> Unit = {},
+  prophetStoryProgress: Map<String, Int> = emptyMap(),
+  onSaveProphetStoryPage: (String, Int) -> Unit = { _, _ -> }
 ) {
   val sections = listOf(
     "prophets" to (if (isArabic) "قصص الأنبياء" else "Prophets"),
@@ -112,11 +124,16 @@ fun IslamicContentScreen(
   val expandedStoryIds = remember { mutableStateMapOf<String, Boolean>() }
   val ruqyahCounts = remember { mutableStateMapOf<String, Int>() }
   val ramadanChecks = remember { mutableStateMapOf<String, Boolean>() }
+  val listState = rememberLazyListState()
 
   LaunchedEffect(voiceSelectedSection) {
     if (!voiceSelectedSection.isNullOrBlank()) {
       selectedSection = voiceSelectedSection
     }
+  }
+
+  LaunchedEffect(selectedSection) {
+    listState.scrollToItem(0)
   }
 
   Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -195,6 +212,7 @@ fun IslamicContentScreen(
       )
     } else {
       LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.testTag("islamic_content_list")
@@ -228,7 +246,7 @@ fun IslamicContentScreen(
               ) {
                 Text(
                   text = if (selectedSection == "prophets") {
-                    "قصص جميع الأنبياء والمرسلين المذكورين في القرآن الكريم (${baseStories.size} نبياً • كل قصة في 5 صفحات مفصلة من قصص الأنبياء لابن كثير والبداية والنهاية) بمشاهد إسلامية كرتونية للطبيعة والعمارة دون رسم وجوه الأنبياء."
+                    "قصص جميع الأنبياء والمرسلين المذكورين في القرآن الكريم (${baseStories.size} نبياً • كل قصة في كتاب كامل من 10 صفحات موثقة من قصص الأنبياء لابن كثير والبداية والنهاية مع حفظ تقدمك تلقائياً)."
                   } else {
                     "السيرة النبوية الكاملة مرتبة زمنياً من المولد في عام الفيل إلى حجة الوداع (${baseStories.size} فصلاً مفصلاً)."
                   },
@@ -241,6 +259,7 @@ fun IslamicContentScreen(
 
             items(filteredStories, key = { it.id }) { story ->
               val expanded = expandedStoryIds[story.id] ?: false
+              val savedPageIdx = prophetStoryProgress[story.id] ?: 0
               if (selectedSection == "seerah") {
                 Row(
                   modifier = Modifier
@@ -268,6 +287,8 @@ fun IslamicContentScreen(
                     IllustratedStoryCard(
                       story = story,
                       expanded = expanded,
+                      savedPageIndex = savedPageIdx,
+                      onPersistPage = { pageIdx -> onSaveProphetStoryPage(story.id, pageIdx) },
                       onToggleExpand = { expandedStoryIds[story.id] = !expanded }
                     )
                   }
@@ -276,6 +297,8 @@ fun IslamicContentScreen(
                 IllustratedStoryCard(
                   story = story,
                   expanded = expanded,
+                  savedPageIndex = savedPageIdx,
+                  onPersistPage = { pageIdx -> onSaveProphetStoryPage(story.id, pageIdx) },
                   onToggleExpand = { expandedStoryIds[story.id] = !expanded }
                 )
               }
@@ -519,15 +542,32 @@ fun IslamicContentScreen(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun IllustratedStoryCard(
   story: IllustratedIslamicStory,
   expanded: Boolean,
+  savedPageIndex: Int = 0,
+  onPersistPage: (Int) -> Unit = {},
   onToggleExpand: () -> Unit
 ) {
-  var currentPageIndex by rememberSaveable(story.id) { mutableIntStateOf(0) }
+  val maxPageIdx = (story.pages.size - 1).coerceAtLeast(0)
+  var currentPageIndex by rememberSaveable(story.id) {
+    mutableIntStateOf(savedPageIndex.coerceIn(0, maxPageIdx))
+  }
   var showFullBookReader by rememberSaveable(story.id) { mutableStateOf(false) }
+
+  LaunchedEffect(savedPageIndex, story.pages.size) {
+    val clamped = savedPageIndex.coerceIn(0, maxPageIdx)
+    if (currentPageIndex == 0 && clamped > 0) {
+      currentPageIndex = clamped
+    }
+  }
+
+  val updateAndSavePage: (Int) -> Unit = { idx ->
+    val clamped = idx.coerceIn(0, maxPageIdx)
+    currentPageIndex = clamped
+    onPersistPage(clamped)
+  }
 
   Card(
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -585,6 +625,64 @@ private fun IllustratedStoryCard(
         fontWeight = FontWeight.Medium
       )
 
+      if (story.pages.isNotEmpty()) {
+        val safeIdx = currentPageIndex.coerceIn(0, story.pages.lastIndex)
+        val fraction = ((safeIdx + 1).toFloat() / story.pages.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+        val pct = (fraction * 100f).toInt()
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("story_progress_${story.id}"),
+          verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Text(
+              text = "مؤشر التقدم: صفحة ${safeIdx + 1} من ${story.pages.size}",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+              text = "$pct%",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.secondary
+            )
+          }
+          LinearProgressIndicator(
+            progress = { fraction },
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(6.dp)
+              .clip(RoundedCornerShape(50))
+          )
+        }
+
+        FilledTonalButton(
+          onClick = { showFullBookReader = true },
+          shape = RoundedCornerShape(50),
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("story_open_book_${story.id}")
+        ) {
+          Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = if (safeIdx > 0) {
+              "متابعة قراءة الكتاب (من صفحة ${safeIdx + 1})"
+            } else {
+              "فتح الكتاب الكامل (${story.pages.size} صفحات)"
+            },
+            fontWeight = FontWeight.Bold
+          )
+        }
+      }
+
       if (expanded) {
         if (story.pages.isNotEmpty()) {
           val safeIdx = currentPageIndex.coerceIn(0, story.pages.lastIndex)
@@ -594,7 +692,7 @@ private fun IllustratedStoryCard(
             activePage = activePage,
             currentIndex = safeIdx,
             totalPages = story.pages.size,
-            onSelectPageIndex = { currentPageIndex = it.coerceIn(0, story.pages.lastIndex) },
+            onSelectPageIndex = { updateAndSavePage(it) },
             onOpenFullscreenReader = { showFullBookReader = true }
           )
         } else {
@@ -650,45 +748,259 @@ private fun IllustratedStoryCard(
   }
 
   if (showFullBookReader && story.pages.isNotEmpty()) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-      onDismissRequest = { showFullBookReader = false },
-      sheetState = sheetState
+    ProphetFullScreenRealBookDialog(
+      story = story,
+      initialPageIndex = currentPageIndex.coerceIn(0, story.pages.lastIndex),
+      onPageSettled = { updateAndSavePage(it) },
+      onDismiss = { showFullBookReader = false }
+    )
+  }
+}
+
+@Composable
+private fun ProphetFullScreenRealBookDialog(
+  story: IllustratedIslamicStory,
+  initialPageIndex: Int,
+  onPageSettled: (Int) -> Unit,
+  onDismiss: () -> Unit
+) {
+  val extras = MamoThemeExtras.colors
+  val totalPages = story.pages.size.coerceAtLeast(1)
+  val pagerState = rememberPagerState(
+    initialPage = initialPageIndex.coerceIn(0, story.pages.lastIndex),
+    pageCount = { story.pages.size }
+  )
+  val scope = rememberCoroutineScope()
+
+  LaunchedEffect(pagerState.settledPage) {
+    onPageSettled(pagerState.settledPage)
+  }
+
+  Dialog(
+    onDismissRequest = onDismiss,
+    properties = DialogProperties(
+      usePlatformDefaultWidth = false,
+      decorFitsSystemWindows = false
+    )
+  ) {
+    Surface(
+      color = MaterialTheme.colorScheme.background,
+      modifier = Modifier
+        .fillMaxSize()
+        .testTag("prophet_fullscreen_book_${story.id}")
     ) {
-      val safeIdx = currentPageIndex.coerceIn(0, story.pages.lastIndex)
-      val activePage = story.pages[safeIdx]
       Column(
         modifier = Modifier
-          .fillMaxWidth()
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+          .fillMaxSize()
+          .statusBarsPadding()
+          .navigationBarsPadding()
       ) {
+        // Book Spine Top Header
         Row(
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
-          Text(
-            text = story.titleAr,
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f)
-          )
-          TextButton(onClick = { showFullBookReader = false }) {
-            Text("إغلاق")
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = story.titleAr,
+              style = MaterialTheme.typography.titleLarge,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+              text = "الصفحة ${pagerState.currentPage + 1} من $totalPages • اسحب أفقياً لتقليب الصفحات",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.secondary,
+              modifier = Modifier.testTag("prophet_book_page_indicator_${story.id}")
+            )
+          }
+          IconButton(
+            onClick = onDismiss,
+            modifier = Modifier
+              .size(48.dp)
+              .testTag("prophet_fullscreen_close_${story.id}")
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Close,
+              contentDescription = "إغلاق الكتاب",
+              tint = MaterialTheme.colorScheme.primary
+            )
           }
         }
-        PaginatedProphetBookBlock(
-          story = story,
-          activePage = activePage,
-          currentIndex = safeIdx,
-          totalPages = story.pages.size,
-          onSelectPageIndex = { currentPageIndex = it.coerceIn(0, story.pages.lastIndex) },
-          onOpenFullscreenReader = null
+
+        LinearProgressIndicator(
+          progress = { ((pagerState.currentPage + 1).toFloat() / totalPages).coerceIn(0f, 1f) },
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(5.dp)
         )
-        Spacer(modifier = Modifier.height(20.dp))
+
+        // Quick-Jump Page Strip 1..10
+        LazyRow(
+          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          items(story.pages, key = { it.pageNumber }) { p ->
+            val idx = (p.pageNumber - 1).coerceIn(0, story.pages.lastIndex)
+            FilterChip(
+              selected = pagerState.currentPage == idx,
+              onClick = { scope.launch { pagerState.animateScrollToPage(idx) } },
+              label = { Text("${p.pageNumber}") },
+              modifier = Modifier.testTag("prophet_book_pill_${story.id}_${p.pageNumber}")
+            )
+          }
+        }
+
+        // Physical Book Horizontal Pager
+        HorizontalPager(
+          state = pagerState,
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .testTag("prophet_book_pager_${story.id}")
+        ) { pageIdx ->
+          val page = story.pages[pageIdx]
+          Card(
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.5.dp, extras.goldAccent.copy(alpha = 0.65f)),
+            elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+            modifier = Modifier
+              .fillMaxSize()
+              .padding(vertical = 6.dp)
+          ) {
+            Column(
+              modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+              verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Surface(
+                  color = MaterialTheme.colorScheme.primaryContainer,
+                  shape = RoundedCornerShape(50)
+                ) {
+                  Text(
+                    text = "ورقة ${page.pageNumber} من $totalPages",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                  )
+                }
+                SakinaOctagonMedallion(text = "${page.pageNumber}", size = 32.dp)
+              }
+
+              Text(
+                text = page.chapterTitleAr,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+              )
+
+              Text(
+                text = page.bodyAr,
+                style = MaterialTheme.typography.bodyLarge,
+                fontSize = 18.sp,
+                lineHeight = 32.sp,
+                color = MaterialTheme.colorScheme.onSurface
+              )
+
+              if (page.scriptureQuoteAr.isNotBlank()) {
+                Surface(
+                  shape = RoundedCornerShape(14.dp),
+                  color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                  border = BorderStroke(1.dp, extras.goldAccent.copy(alpha = 0.5f)),
+                  modifier = Modifier.fillMaxWidth()
+                ) {
+                  Text(
+                    text = page.scriptureQuoteAr,
+                    fontFamily = AmiriQuranFont,
+                    fontSize = 20.sp,
+                    lineHeight = 34.sp,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(14.dp)
+                  )
+                }
+              }
+
+              if (page.takeawayAr.isNotBlank()) {
+                Surface(
+                  shape = RoundedCornerShape(12.dp),
+                  color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                  modifier = Modifier.fillMaxWidth()
+                ) {
+                  Text(
+                    text = "العبرة التربوية: ${page.takeawayAr}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(12.dp)
+                  )
+                }
+              }
+
+              if (page.classicalSourceAr.isNotBlank()) {
+                Text(
+                  text = "المرجع والمصدر الموثوق: ${page.classicalSourceAr}",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.secondary
+                )
+              }
+            }
+          }
+        }
+
+        // Bottom Book Controls
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+          horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+          OutlinedButton(
+            onClick = {
+              val prev = (pagerState.currentPage - 1).coerceAtLeast(0)
+              scope.launch { pagerState.animateScrollToPage(prev) }
+            },
+            enabled = pagerState.currentPage > 0,
+            shape = RoundedCornerShape(50),
+            modifier = Modifier
+              .weight(1f)
+              .height(48.dp)
+              .testTag("prophet_book_prev_${story.id}")
+          ) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("الصفحة السابقة", fontWeight = FontWeight.SemiBold)
+          }
+          Button(
+            onClick = {
+              val next = (pagerState.currentPage + 1).coerceAtMost(story.pages.lastIndex)
+              scope.launch { pagerState.animateScrollToPage(next) }
+            },
+            enabled = pagerState.currentPage < story.pages.lastIndex,
+            shape = RoundedCornerShape(50),
+            modifier = Modifier
+              .weight(1f)
+              .height(48.dp)
+              .testTag("prophet_book_next_${story.id}")
+          ) {
+            Text("الصفحة التالية", fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+          }
+        }
       }
     }
   }

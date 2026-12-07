@@ -29,9 +29,13 @@ import com.example.util.AdhkarCategoryInfo
 import com.example.util.AuthenticSeedData
 import com.example.util.HaramImageCacheManager
 import com.example.util.HaramImageState
+import com.example.util.LocalWorshipAiCoach
 import com.example.util.PrayerNotificationScheduler
 import com.example.util.SakinaDailyDesignerMessages
 import com.example.util.SakinaDesignerMessage
+import com.example.util.SakinaOfflineSpiritualReminders
+import com.example.util.SakinaReminderKind
+import com.example.util.WeeklyAiEvaluation
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -45,6 +49,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -200,6 +205,14 @@ class MainViewModel(
   val localSettings: StateFlow<LocalAppSettings> = prefsStore.settingsFlow
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LocalAppSettings())
 
+  val weeklyAiEvaluation: StateFlow<WeeklyAiEvaluation> = localSettings
+    .map { LocalWorshipAiCoach.evaluateWeeklyCommitment(it, nowMillisProvider()) }
+    .stateIn(
+      viewModelScope,
+      SharingStarted.WhileSubscribed(5_000),
+      LocalWorshipAiCoach.evaluateWeeklyCommitment(LocalAppSettings(), nowMillisProvider())
+    )
+
   val preloadState: StateFlow<OfflinePreloadState> = offlinePreloader.state
 
   private val _dailyInspiration = MutableStateFlow(DailyInspirationSnapshot())
@@ -280,6 +293,7 @@ class MainViewModel(
     viewModelScope.launch(Dispatchers.IO) {
       if (!isRobolectric) delay(550L)
       PrayerNotificationScheduler.ensureAlwaysOnDefaultSchedule(appContext)
+      SakinaOfflineSpiritualReminders.syncAllSchedules(appContext)
     }
   }
 
@@ -307,14 +321,107 @@ class MainViewModel(
     }
   }
 
-  fun acceptAutoAdhanConsent() {
+  fun dismissAutoAdhanPromptOnce() {
+    viewModelScope.launch {
+      prefsStore.markAutoAdhanPromptShownOnce()
+    }
+  }
+
+  fun acceptAutoAdhanConsent(startOfflineDownload: Boolean = true) {
     viewModelScope.launch {
       prefsStore.updateAutoAdhanConsentAccepted(true)
       withContext(Dispatchers.IO) {
         PrayerNotificationScheduler.ensureAlwaysOnDefaultSchedule(appContext)
+        SakinaOfflineSpiritualReminders.syncAllSchedules(appContext)
+      }
+      if (startOfflineDownload) {
+        offlinePreloader.preloadAll(includeAdhanAudio = true)
       }
       _uiState.value = _uiState.value.copy(
-        statusBanner = "تم تفعيل الأذان التلقائي خارج التطبيق وعلى شاشة القفل ✓"
+        statusBanner = "تم تفعيل الأذان والتذكيرات وتجهيز قاعدة البيانات بدون إنترنت ✓"
+      )
+    }
+  }
+
+  fun saveProphetStoryPage(storyId: String, pageIndex: Int) {
+    viewModelScope.launch {
+      prefsStore.updateProphetStoryPage(storyId, pageIndex)
+    }
+  }
+
+  fun updateOfflineReminderSettings(
+    morningAdhkar: Boolean? = null,
+    eveningAndMulk: Boolean? = null,
+    fridayKahf: Boolean? = null,
+    dailyAyahKursi: Boolean? = null,
+    salawatPeriodic: Boolean? = null,
+    blessedDays: Boolean? = null
+  ) {
+    viewModelScope.launch {
+      prefsStore.updateOfflineSpiritualReminders(
+        morningAdhkar = morningAdhkar,
+        eveningAndMulk = eveningAndMulk,
+        fridayKahf = fridayKahf,
+        dailyAyahKursi = dailyAyahKursi,
+        salawatPeriodic = salawatPeriodic,
+        blessedDays = blessedDays
+      )
+      withContext(Dispatchers.IO) {
+        SakinaOfflineSpiritualReminders.syncAllSchedules(appContext)
+      }
+    }
+  }
+
+  fun triggerSampleSpiritualNotification(kind: SakinaReminderKind = SakinaReminderKind.MORNING_SALAWAT) {
+    val posted = SakinaOfflineSpiritualReminders.postReminderNow(appContext, kind)
+    _uiState.value = _uiState.value.copy(
+      statusBanner = if (posted) {
+        "تم إرسال إشعار تجريبي • الضغط على «موافق» يفتح السورة أو الذكر مباشرة ✓"
+      } else {
+        "يرجى منح إذن الإشعارات لتصل التذكيرات خارج التطبيق"
+      }
+    )
+  }
+
+  private fun currentWorshipDateKey(): String =
+    dailyInspirationRepo.currentDateKey(localSettings.value.cityTimeZoneId)
+
+  fun setTodayPrayersCompleted(count: Int) {
+    viewModelScope.launch {
+      prefsStore.recordWorshipActivity(
+        dateKey = currentWorshipDateKey(),
+        prayersCompletedSet = count.coerceIn(0, 5)
+      )
+    }
+  }
+
+  fun toggleTodayWorshipField(field: String) {
+    viewModelScope.launch {
+      prefsStore.recordWorshipActivity(
+        dateKey = currentWorshipDateKey(),
+        toggleField = field
+      )
+    }
+  }
+
+  fun markWorshipFieldDone(field: String) {
+    if (field.isBlank()) return
+    viewModelScope.launch {
+      prefsStore.recordWorshipActivity(
+        dateKey = currentWorshipDateKey(),
+        markFieldTrue = field
+      )
+    }
+  }
+
+  fun incrementTodaySalawat(delta: Int = 10) {
+    val clean = delta.coerceIn(1, 1000)
+    viewModelScope.launch {
+      val next = localSettings.value.tasbeehTotal + clean.toLong()
+      prefsStore.updateTasbeehTotal(next)
+      prefsStore.recordWorshipActivity(
+        dateKey = currentWorshipDateKey(),
+        incrementField = "salawat" to clean
       )
     }
   }
@@ -927,9 +1034,15 @@ class MainViewModel(
         val updated = _adhkarProgress.value.filterNot { it.id == id } + item
         _adhkarProgress.value = updated
         prefsStore.saveLocalAdhkarProgress(updated)
+        if ((categoryId == "morning" || categoryId == "evening") && nextCount >= targetCount) {
+          prefsStore.recordWorshipActivity(dateKey = today, markFieldTrue = categoryId)
+        }
         return@launch
       }
       firestoreRepo.saveAdhkarProgress(categoryId, nextCount, targetCount, today)
+      if ((categoryId == "morning" || categoryId == "evening") && nextCount >= targetCount) {
+        prefsStore.recordWorshipActivity(dateKey = today, markFieldTrue = categoryId)
+      }
     }
   }
 
@@ -938,6 +1051,10 @@ class MainViewModel(
     val next = localSettings.value.tasbeehTotal + cleanDelta
     viewModelScope.launch {
       prefsStore.updateTasbeehTotal(next)
+      prefsStore.recordWorshipActivity(
+        dateKey = currentWorshipDateKey(),
+        incrementField = "salawat" to cleanDelta.toInt()
+      )
       if (_uiState.value.currentUser != null && (next % 11L == 0L || next == 1L || cleanDelta > 1L)) {
         firestoreRepo.updateUserPreferences(tasbeehTotal = next)
       }
@@ -991,6 +1108,17 @@ class MainViewModel(
   fun recordMushafPageRead(pageNumber: Int, ayahsOnPage: Int = 15) {
     viewModelScope.launch {
       prefsStore.recordPageRead(pageNumber, ayahsOnPage)
+      val autoField = when (pageNumber) {
+        42 -> "kursi"
+        in 293..304 -> "kahf"
+        in 562..564 -> "mulk"
+        else -> null
+      }
+      prefsStore.recordWorshipActivity(
+        dateKey = currentWorshipDateKey(),
+        markFieldTrue = autoField,
+        incrementField = "quranPages" to 1
+      )
     }
   }
 

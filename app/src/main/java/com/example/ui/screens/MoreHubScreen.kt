@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Mic
@@ -73,7 +74,8 @@ fun MoreHubScreen(
   isVoiceListeningHere: Boolean = false,
   onNavigateSettings: () -> Unit = {},
   onNavigateSunnah: () -> Unit = {},
-  onNavigatePrayers: () -> Unit = {}
+  onNavigatePrayers: () -> Unit = {},
+  onNavigateAchievements: () -> Unit = {}
 ) {
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
@@ -107,6 +109,16 @@ fun MoreHubScreen(
         )
       }
       Spacer(modifier = Modifier.height(4.dp))
+    }
+
+    item {
+      MoreTile(
+        title = if (isArabic) "لوحة الإنجازات والذكاء الاصطناعي المحلي" else "Achievements & Local AI Coach",
+        subtitle = if (isArabic) "تقييم الالتزام الديني الأسبوعي، الأوسمة، واقتراحات زيادة العبادة" else "Weekly worship score, badges & offline AI suggestions",
+        icon = Icons.Filled.EmojiEvents,
+        onClick = onNavigateAchievements,
+        modifier = Modifier.testTag("more_achievements_tile")
+      )
     }
 
     item {

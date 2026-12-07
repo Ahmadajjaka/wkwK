@@ -181,7 +181,8 @@ class ReciterAndIslamicContentTest {
     assertTrue(ProphetsStoriesData.prophets.all {
       it.illustrationRes != 0 &&
         it.fullStoryAr.length > 80 &&
-        it.pages.size >= 5 &&
+        it.pages.size == 10 &&
+        it.pages.map { pg -> pg.pageNumber } == (1..10).toList() &&
         it.pages.all { pg ->
           pg.chapterTitleAr.isNotBlank() && pg.bodyAr.length > 80 && pg.classicalSourceAr.isNotBlank()
         }
