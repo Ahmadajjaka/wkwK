@@ -1,4 +1,4 @@
-
+    
 package com.example.data.repository
 
 import com.example.BuildConfig
@@ -19,6 +19,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSource
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -56,6 +57,12 @@ class MamoAiRepository(
             )
         }
 
+        if (question.isBlank()) {
+            throw IllegalArgumentException(
+                "اكتب رسالتك أولاً."
+            )
+        }
+
         val headers = authHeaderProvider()
 
         val firebaseToken = headers.firebaseIdToken
@@ -65,14 +72,17 @@ class MamoAiRepository(
             )
 
         val payloadJson = buildRequestPayload(
-            question = question,
+            question = question.trim(),
             history = history
         )
 
         val requestBuilder = Request.Builder()
             .url(targetUrl)
             .addHeader("Content-Type", "application/json")
-            .addHeader("Accept", "text/event-stream, application/json")
+            .addHeader(
+                "Accept",
+                "text/event-stream, application/json"
+            )
             .addHeader("Authorization", "Bearer $firebaseToken")
             .post(
                 payloadJson.toString().toRequestBody(JSON_MEDIA_TYPE)
@@ -96,6 +106,7 @@ class MamoAiRepository(
 
                 if (!response.isSuccessful) {
                     val errorBody = response.body?.string().orEmpty()
+
                     throw IOException(
                         parseHttpError(response.code, errorBody)
                     )
@@ -115,9 +126,9 @@ class MamoAiRepository(
                     )
                 ) {
 
-                    val fullText = extractNonStreamingContent(
-                        body.string()
-                    )
+                    val rawJson = body.string()
+
+                    val fullText = extractNonStreamingContent(rawJson)
 
                     if (fullText.isNotBlank()) {
                         accumulated.append(fullText)
@@ -126,36 +137,21 @@ class MamoAiRepository(
 
                 } else {
 
-                    val source = body.source()
-
-                    while (
-                        currentCoroutineContext().isActive &&
-                        !source.exhausted()
-                    ) {
-
-                        val line = source.readUtf8Line() ?: break
-
-                        if (!line.startsWith("data:")) continue
-
-                        val data = line.removePrefix("data:").trim()
-
-                        if (data.isEmpty()) continue
-                        if (data == "[DONE]") break
-
-                        val delta = extractStreamingDeltaContent(data)
-
-                        if (delta.isNotEmpty()) {
-                            accumulated.append(delta)
-                            emit(accumulated.toString())
+                    readStreamingResponse(
+                        source = body.source(),
+                        accumulated = accumulated,
+                        onUpdate = { answer ->
+                            emit(answer)
                         }
-                    }
+                    )
                 }
             }
         }
 
         if (accumulated.isBlank()) {
-            throw IllegalStateException(
-                "لم تصل إجابة من خادم الذكاء الاصطناعي. تحقق من إعدادات Cloudflare وNumes."
+            throw IOException(
+                "لم تصل إجابة من خادم الذكاء الاصطناعي. " +
+                    "تحقق من إعدادات Cloudflare وNumes."
             )
         }
 
@@ -174,7 +170,6 @@ class MamoAiRepository(
                     msg.content.isNotBlank() &&
                     (msg.role == "user" || msg.role == "assistant")
                 ) {
-
                     put(
                         JSONObject().apply {
                             put("role", msg.role)
@@ -191,52 +186,202 @@ class MamoAiRepository(
         }
     }
 
-    private fun extractStreamingDeltaContent(
-        jsonLine: String
-    ): String {
+    private suspend fun readStreamingResponse(
+        source: BufferedSource,
+        accumulated: StringBuilder,
+        onUpdate: suspend (String) -> Unit
+    ) {
 
-        return runCatching {
+        val eventData = StringBuilder()
 
-            val root = JSONObject(jsonLine)
-            val choices = root.optJSONArray("choices") ?: return ""
+        suspend fun processEvent(rawEvent: String) {
 
-            if (choices.length() == 0) return ""
+            val data = rawEvent.trim()
 
-            val delta = choices.optJSONObject(0)
-                ?.optJSONObject("delta")
-                ?: return ""
-
-            if (delta.isNull("content")) {
-                ""
-            } else {
-                delta.optString("content", "")
+            if (data.isEmpty() || data == "[DONE]") {
+                return
             }
 
-        }.getOrDefault("")
+            val root = try {
+                JSONObject(data)
+            } catch (e: Exception) {
+                throw IOException(
+                    "تعذر قراءة استجابة Numes: ${e.message}"
+                )
+            }
+
+            // مهم: بعض أخطاء Numes تصل داخل SSE مع HTTP 200.
+            val apiError = extractApiError(root)
+
+            if (!apiError.isNullOrBlank()) {
+                throw IOException(
+                    "خطأ من Numes AI: $apiError"
+                )
+            }
+
+            val delta = extractStreamingDeltaContent(root)
+
+            if (delta.isNotEmpty()) {
+                accumulated.append(delta)
+                onUpdate(accumulated.toString())
+            }
+        }
+
+        while (
+            currentCoroutineContext().isActive &&
+            !source.exhausted()
+        ) {
+
+            val line = source.readUtf8Line() ?: break
+
+            // تجاهل تعليقات SSE مثل keepalive.
+            if (line.startsWith(":")) {
+                continue
+            }
+
+            if (line.isBlank()) {
+                if (eventData.isNotEmpty()) {
+                    processEvent(eventData.toString())
+                    eventData.clear()
+                }
+                continue
+            }
+
+            if (line.startsWith("data:")) {
+
+                if (eventData.isNotEmpty()) {
+                    eventData.append('\n')
+                }
+
+                eventData.append(
+                    line.removePrefix("data:").trimStart()
+                )
+            }
+        }
+
+        // معالجة آخر حدث إذا انتهى الاتصال دون سطر فارغ.
+        if (eventData.isNotEmpty()) {
+            processEvent(eventData.toString())
+        }
+    }
+
+    private fun extractStreamingDeltaContent(
+        root: JSONObject
+    ): String {
+
+        val choices = root.optJSONArray("choices")
+            ?: return ""
+
+        if (choices.length() == 0) {
+            // قد تكون هذه رسالة usage النهائية وليست إجابة.
+            return ""
+        }
+
+        val delta = choices.optJSONObject(0)
+            ?.optJSONObject("delta")
+            ?: return ""
+
+        return extractContent(delta.opt("content"))
     }
 
     private fun extractNonStreamingContent(
         rawJson: String
     ): String {
 
-        return runCatching {
+        val root = try {
+            JSONObject(rawJson)
+        } catch (e: Exception) {
+            throw IOException(
+                "استجابة الخادم ليست JSON صالحاً: ${e.message}"
+            )
+        }
 
-            val root = JSONObject(rawJson)
-            val choices = root.optJSONArray("choices") ?: return ""
+        val apiError = extractApiError(root)
 
-            if (choices.length() == 0) return ""
+        if (!apiError.isNullOrBlank()) {
+            throw IOException(
+                "خطأ من Numes AI: $apiError"
+            )
+        }
 
-            val message = choices.optJSONObject(0)
-                ?.optJSONObject("message")
-                ?: return ""
+        val choices = root.optJSONArray("choices")
+            ?: throw IOException(
+                "لم يُرجع Numes قائمة choices في الاستجابة."
+            )
 
-            if (message.isNull("content")) {
-                ""
-            } else {
-                message.optString("content", "")
+        if (choices.length() == 0) {
+            throw IOException(
+                "أعاد Numes استجابة فارغة دون أي إجابة."
+            )
+        }
+
+        val message = choices.optJSONObject(0)
+            ?.optJSONObject("message")
+            ?: throw IOException(
+                "لم يتم العثور على محتوى الرسالة في استجابة Numes."
+            )
+
+        return extractContent(message.opt("content"))
+    }
+
+    private fun extractContent(value: Any?): String {
+
+        return when (value) {
+
+            null,
+            JSONObject.NULL -> ""
+
+            is String -> value
+
+            is JSONArray -> {
+                buildString {
+                    for (i in 0 until value.length()) {
+                        val item = value.opt(i)
+
+                        when (item) {
+                            is JSONObject -> {
+                                val text = item.optString("text", "")
+                                if (text.isNotBlank()) {
+                                    append(text)
+                                }
+                            }
+
+                            is String -> append(item)
+                        }
+                    }
+                }
             }
 
-        }.getOrDefault("")
+            else -> ""
+        }
+    }
+
+    private fun extractApiError(root: JSONObject): String? {
+
+        val error = root.opt("error")
+
+        val errorMessage = when (error) {
+
+            is JSONObject -> {
+                error.optString("message")
+                    .takeIf { it.isNotBlank() }
+                    ?: error.optString("detail")
+                        .takeIf { it.isNotBlank() }
+                    ?: error.optString("code")
+                        .takeIf { it.isNotBlank() }
+            }
+
+            is String -> error.takeIf { it.isNotBlank() }
+
+            else -> null
+        }
+
+        return errorMessage
+            ?: root.optString("message")
+                .takeIf {
+                    it.isNotBlank() &&
+                        root.has("error")
+                }
     }
 
     private fun parseHttpError(
@@ -244,38 +389,58 @@ class MamoAiRepository(
         errorBody: String
     ): String {
 
-        val parsedMessage = runCatching {
+        val details = runCatching {
+
             val root = JSONObject(errorBody)
 
-            root.optJSONObject("error")
-                ?.optString("message")
-                ?.takeIf { it.isNotBlank() }
-                ?: root.optString("error")
+            val error = root.opt("error")
+
+            val errorMessage = when (error) {
+                is JSONObject -> error.optString("message")
+                is String -> error
+                else -> ""
+            }
+
+            val extraDetails = root.optString("details", "")
+
+            listOf(errorMessage, extraDetails)
+                .filter { it.isNotBlank() }
+                .distinct()
+                .joinToString(" - ")
+
         }.getOrDefault("")
 
         return when (code) {
 
-            400 -> parsedMessage.ifBlank {
+            400 -> details.ifBlank {
                 "بيانات الطلب غير صحيحة."
             }
 
-            401 -> "انتهت صلاحية تسجيل الدخول. أعد تسجيل الدخول."
+            401 -> details.ifBlank {
+                "انتهت صلاحية تسجيل الدخول. أعد تسجيل الدخول."
+            }
 
-            403 -> "رفض الخادم الطلب بسبب التحقق الأمني."
+            403 -> details.ifBlank {
+                "رفض الخادم الطلب بسبب التحقق الأمني."
+            }
 
-            404 -> "مسار Cloudflare Worker غير موجود. تحقق من رابط /chat."
+            404 -> details.ifBlank {
+                "مسار Cloudflare Worker غير موجود. تحقق من رابط /chat."
+            }
 
-            429 -> "طلبات كثيرة جداً. حاول مجدداً بعد قليل."
+            429 -> details.ifBlank {
+                "طلبات كثيرة جداً. حاول مجدداً بعد قليل."
+            }
 
-            500, 502 -> parsedMessage.ifBlank {
+            500, 502 -> details.ifBlank {
                 "حدث خطأ داخل خادم الذكاء الاصطناعي."
             }
 
-            503 -> parsedMessage.ifBlank {
+            503 -> details.ifBlank {
                 "خدمة Numes AI غير متاحة مؤقتاً."
             }
 
-            else -> parsedMessage.ifBlank {
+            else -> details.ifBlank {
                 "تعذر الاتصال بالخادم. رمز الخطأ: $code"
             }
         }
@@ -344,5 +509,8 @@ class MamoAiRepository(
                     }
                 }
             }
+    }
+}
+
     }
 }
