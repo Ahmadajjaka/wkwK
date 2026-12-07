@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -25,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,6 +49,7 @@ fun MamoAiScreen(
   isArabic: Boolean,
   state: MamoAiUiState,
   onSendQuestion: (String) -> Unit,
+  onRetryQuestion: (String) -> Unit = {},
   externalDraftPrompt: String? = null,
   onConsumeExternalDraftPrompt: () -> Unit = {},
   onVoiceMicClick: () -> Unit = {},
@@ -62,9 +66,9 @@ fun MamoAiScreen(
   }
 
   val quickPrompts = listOf(
-    "ما فضل آية الكرسي ومصادرها الصحيحة؟",
-    "ما المسائل المتفق عليها والمختلف فيها في قضاء الصلاة الفائتة؟",
-    "اذكر لي آداب الدعاء من القرآن والسنة الصحيحة"
+    "ما فضل آية الكرسي باختصار؟",
+    "ما أحكام قضاء الصلاة الفائتة باختصار؟",
+    "اذكر آداب الدعاء من القرآن والسنة باختصار"
   )
 
   LaunchedEffect(state.messages.size) {
@@ -90,7 +94,7 @@ fun MamoAiScreen(
             color = MaterialTheme.colorScheme.primary
           )
           Text(
-            text = if (isArabic) "إجابات موثقة بالمصادر • GPT عبر الخادم السحابي" else "Source-cited guidance • Secure Cloud GPT",
+            text = if (isArabic) "يعمل مباشرة بدون تسجيل دخول • Numes AI" else "Works without sign-in • Numes AI",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
@@ -102,7 +106,8 @@ fun MamoAiScreen(
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       items(quickPrompts) { qp ->
         AssistChip(
-          onClick = { onSendQuestion(qp) },
+          onClick = { if (!state.isStreaming) onSendQuestion(qp) },
+          enabled = !state.isStreaming,
           label = { Text(qp, maxLines = 1) }
         )
       }
@@ -129,11 +134,48 @@ fun MamoAiScreen(
             ),
             modifier = Modifier.fillMaxWidth(0.88f)
           ) {
-            Text(
-              text = msg.text,
-              style = MaterialTheme.typography.bodyLarge,
-              modifier = Modifier.padding(14.dp)
-            )
+            Column(modifier = Modifier.padding(14.dp)) {
+              if (msg.isLoading) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                  CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp).testTag("mamo_ai_loading_indicator"),
+                    strokeWidth = 2.dp
+                  )
+                  Text(
+                    text = msg.text,
+                    style = MaterialTheme.typography.bodyLarge
+                  )
+                }
+              } else {
+                Text(
+                  text = msg.text,
+                  style = MaterialTheme.typography.bodyLarge,
+                  color = if (msg.isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
+                )
+              }
+
+              if (msg.isError && !msg.retryQuestion.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                  onClick = { onRetryQuestion(msg.id) },
+                  enabled = !state.isStreaming,
+                  modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("mamo_ai_retry_button")
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = if (isArabic) "إعادة المحاولة" else "Retry",
+                    modifier = Modifier.size(18.dp)
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(text = if (isArabic) "إعادة المحاولة" else "Retry")
+                }
+              }
+            }
           }
         }
       }
@@ -162,7 +204,9 @@ fun MamoAiScreen(
         )
         Spacer(modifier = Modifier.width(4.dp))
         if (state.isStreaming) {
-          CircularProgressIndicator(modifier = Modifier.size(28.dp))
+          CircularProgressIndicator(
+            modifier = Modifier.size(28.dp).testTag("mamo_ai_sending_spinner")
+          )
         } else {
           IconButton(
             onClick = {
@@ -172,11 +216,12 @@ fun MamoAiScreen(
                 onSendQuestion(q)
               }
             },
+            enabled = promptInput.isNotBlank(),
             modifier = Modifier.testTag("mamo_ai_send_button")
           ) {
             Icon(
               Icons.AutoMirrored.Filled.Send,
-              contentDescription = "Send",
+              contentDescription = if (isArabic) "إرسال" else "Send",
               tint = MaterialTheme.colorScheme.primary
             )
           }

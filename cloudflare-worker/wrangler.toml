@@ -1,0 +1,20 @@
+name = "bajaj"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+# Official Numes AI chat completions endpoint
+NUMES_API_URL = "https://api.numes.ai/api/v1/chat/completions"
+NUMES_MODEL = "deepseek/deepseek-v4.1-flash"
+RATE_LIMIT_MAX_REQUESTS = "15"
+RATE_LIMIT_WINDOW_SECONDS = "60"
+
+# Native Cloudflare Rate Limiting binding (recommended for production global edge enforcement):
+# Uncomment and configure namespace_id in Cloudflare Dashboard / Wrangler:
+# [[ratelimits]]
+# name = "RATE_LIMITER"
+# namespace_id = "1001"
+# simple = { limit = 15, period = 60 }
+
+# Secret MUST be uploaded via CLI, never committed here or inside the Android APK:
+#   npx wrangler secret put NUMES_API_KEY

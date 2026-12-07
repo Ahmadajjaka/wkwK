@@ -367,7 +367,7 @@ private fun MamoAuthenticatedApp(
   val audioViewModel: QuranAudioViewModel = viewModel(factory = QuranAudioViewModel.Factory(context))
   val prayerViewModel: PrayerQiblaViewModel = viewModel(factory = PrayerQiblaViewModel.Factory(context))
   val hadithViewModel: HadithViewModel = viewModel(factory = HadithViewModel.Factory(context))
-  val aiViewModel: MamoAiViewModel = viewModel()
+  val aiViewModel: MamoAiViewModel = viewModel(factory = MamoAiViewModel.Factory(context))
   val offlineVoiceViewModel: OfflineVoiceAssistantViewModel = viewModel(
     factory = OfflineVoiceAssistantViewModel.Factory(context)
   )
@@ -1396,6 +1396,9 @@ private fun MamoAuthenticatedApp(
                 onSendQuestion = {
                   mainViewModel.logModuleUsage("mamo_ai", "Asked question")
                   aiViewModel.sendQuestion(it)
+                },
+                onRetryQuestion = { errorMessageId ->
+                  aiViewModel.retryMessage(errorMessageId)
                 },
                 externalDraftPrompt = voiceMamoAiPromptDraft,
                 onConsumeExternalDraftPrompt = { voiceMamoAiPromptDraft = null },

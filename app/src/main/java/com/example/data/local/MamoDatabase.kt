@@ -402,9 +402,10 @@ interface DailyInspirationDao {
     ShownDailyHadithHistoryEntity::class,
     VoiceModelRegistryEntity::class,
     VoiceConversationHistoryEntity::class,
-    VoiceActivityLogEntity::class
+    VoiceActivityLogEntity::class,
+    AiChatMessageEntity::class
   ],
-  version = 5,
+  version = 6,
   exportSchema = false
 )
 abstract class MamoDatabase : RoomDatabase() {
@@ -415,6 +416,7 @@ abstract class MamoDatabase : RoomDatabase() {
   abstract fun adhkarCacheDao(): AdhkarCacheDao
   abstract fun dailyInspirationDao(): DailyInspirationDao
   abstract fun voiceAssistantDao(): VoiceAssistantDao
+  abstract fun aiChatDao(): AiChatDao
 
   companion object {
     @Volatile
@@ -510,6 +512,17 @@ abstract class MamoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          "CREATE TABLE IF NOT EXISTS ai_chat_messages (" +
+            "id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, " +
+            "isError INTEGER NOT NULL DEFAULT 0, retryQuestion TEXT, " +
+            "createdAtMillis INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(id))"
+        )
+      }
+    }
+
     fun getInstance(context: Context): MamoDatabase {
       return INSTANCE ?: synchronized(this) {
         INSTANCE ?: Room.databaseBuilder(
@@ -517,7 +530,7 @@ abstract class MamoDatabase : RoomDatabase() {
           MamoDatabase::class.java,
           "mamo_islam_offline.db"
         )
-          .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+          .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
           .build()
           .also { INSTANCE = it }
       }
