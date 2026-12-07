@@ -1,4 +1,3 @@
-
 name: Build Sakina APK - Permanent Signing
 
 on:
@@ -109,14 +108,20 @@ jobs:
 
           echo "Signing key copied to Gradle expected location."
 
-      - name: Show signing fingerprints
+      - name: Show permanent signing fingerprints
         shell: bash
         run: |
+          set -euo pipefail
+
+          echo "========== PERMANENT SIGNING KEY =========="
+
           keytool -list -v \
             -keystore "$HOME/.android/debug.keystore" \
             -storepass android \
             -alias androiddebugkey \
             | grep -E "SHA1:|SHA256:"
+
+          echo "============================================"
 
       - name: Locate Android SDK
         shell: bash
@@ -187,6 +192,52 @@ jobs:
           echo "path=release/Sakina-debug.apk" >> "$GITHUB_OUTPUT"
 
           ls -lh release/Sakina-debug.apk
+
+      - name: Verify APK certificate fingerprints
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APKSIGNER="$ANDROID_HOME/build-tools/36.1.0/apksigner"
+
+          test -x "$APKSIGNER"
+
+          KEY_CERT="$(mktemp)"
+          APK_CERT="$(mktemp)"
+
+          trap 'rm -f "$KEY_CERT" "$APK_CERT"' EXIT
+
+          keytool -exportcert \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -file "$KEY_CERT"
+
+          "$APKSIGNER" verify --verbose \
+            --print-certs release/Sakina-debug.apk \
+            2>&1 | tee "$RUNNER_TEMP/apk-verify.txt"
+
+          "$APKSIGNER" verify --print-certs \
+            release/Sakina-debug.apk 2>&1 \
+            | grep "certificate SHA-256 digest:" \
+            | head -n 1 \
+            | awk '{print $NF}' \
+            | tr -d ':' \
+            | tr '[:upper:]' '[:lower:]' > "$APK_CERT"
+
+          KEY_SHA256="$(sha256sum "$KEY_CERT" | awk '{print $1}')"
+          APK_SHA256="$(cat "$APK_CERT")"
+
+          if [ -z "$APK_SHA256" ] || [ "$KEY_SHA256" != "$APK_SHA256" ]; then
+            echo "ERROR: APK certificate does not match permanent key!"
+            exit 1
+          fi
+
+          echo "SUCCESS: APK uses the permanent signing certificate."
+
+          echo "========== APK FILE SHA-256 =========="
+          sha256sum release/Sakina-debug.apk
+          echo "======================================"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
