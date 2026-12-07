@@ -1,8 +1,8 @@
-name: Build Sakina Android APK
+
+name: Build Sakina APK - Permanent Signing
 
 on:
   workflow_dispatch:
-
   push:
     branches:
       - main
@@ -19,17 +19,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: sakina-android-build
+  group: sakina-permanent-signing
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Build Android Debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Set up Java 17
@@ -38,28 +37,83 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Create or restore permanent signing key
+        env:
+          GH_TOKEN: ${{ secrets.GH_SECRETS_TOKEN }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$HOME/.android"
+
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "Restoring existing permanent key..."
+            echo "$KEYSTORE_B64" | base64 --decode \
+              > "$HOME/.android/debug.keystore"
+          else
+            echo "Creating permanent Android signing key..."
+
+            if [ -z "$GH_TOKEN" ]; then
+              echo "ERROR: GH_SECRETS_TOKEN is missing."
+              exit 1
+            fi
+
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storetype JKS \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -dname "CN=MAMO Android,O=MAMO,C=SY" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000
+
+            KEYSTORE_B64="$(base64 -w 0 "$HOME/.android/debug.keystore")"
+
+            echo "::add-mask::$KEYSTORE_B64"
+
+            gh secret set ANDROID_KEYSTORE_BASE64 \
+              --body "$KEYSTORE_B64" \
+              --repo "$GITHUB_REPOSITORY"
+
+            gh secret set ANDROID_KEYSTORE_PASSWORD \
+              --body "android" \
+              --repo "$GITHUB_REPOSITORY"
+
+            gh secret set ANDROID_KEY_ALIAS \
+              --body "androiddebugkey" \
+              --repo "$GITHUB_REPOSITORY"
+
+            gh secret set ANDROID_KEY_PASSWORD \
+              --body "android" \
+              --repo "$GITHUB_REPOSITORY"
+
+            echo "Permanent signing key saved in GitHub Secrets."
+          fi
+
+          test -s "$HOME/.android/debug.keystore"
+
+      - name: Show signing fingerprints
+        shell: bash
+        run: |
+          keytool -list -v \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            | grep -E "SHA1:|SHA256:"
+
       - name: Locate Android SDK
         shell: bash
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-
-          if [ ! -d "$SDK" ]; then
-            echo "Android SDK directory not found: $SDK"
-            exit 1
-          fi
-
+          test -d "$SDK"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-
-          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1)"
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager was not found."
-            exit 1
-          fi
-
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          test -n "$SDKMANAGER"
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
-          echo "Using: $SDKMANAGER"
 
       - name: Accept Android SDK licenses
         shell: bash
@@ -68,7 +122,7 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           set -o pipefail
 
-      - name: Install required Android SDK packages
+      - name: Install Android SDK
         shell: bash
         run: |
           "$SDKMANAGER" --install \
@@ -76,39 +130,10 @@ jobs:
             "platforms;android-36.1" \
             "build-tools;36.1.0"
 
-      - name: Restore stable debug keystore
-        uses: actions/cache@v4
-        with:
-          path: debug.keystore
-          key: sakina-debug-keystore-v1
-
-      - name: Create debug keystore if missing
-        shell: bash
-        run: |
-          if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -dname "CN=Android Debug,O=Android,C=US" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000
-          fi
-
-          test -f debug.keystore
-
-      - name: Make Gradle wrapper executable
+      - name: Make Gradle executable
         run: chmod +x ./gradlew
 
-      - name: Check Java and Gradle
-        shell: bash
-        run: |
-          java -version
-          ./gradlew --version
-
-      - name: Build Debug APK
+      - name: Build APK with permanent key
         shell: bash
         run: |
           ./gradlew \
@@ -125,7 +150,7 @@ jobs:
             -type f -name '*.apk' | head -n 1)"
 
           if [ -z "$APK_PATH" ]; then
-            echo "ERROR: Debug APK was not generated."
+            echo "APK not found"
             exit 1
           fi
 
@@ -134,12 +159,9 @@ jobs:
 
           echo "path=release/Sakina-debug.apk" >> "$GITHUB_OUTPUT"
 
-          ls -lh release/Sakina-debug.apk
-
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Sakina-Android-APK
           path: ${{ steps.apk.outputs.path }}
-          if-no-files-found: error
           retention-days: 14
