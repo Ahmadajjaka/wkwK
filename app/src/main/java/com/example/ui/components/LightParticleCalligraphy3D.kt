@@ -49,7 +49,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-const val EXACT_DESIGNER_NAME = "أحمد نوار المامو"
+const val EXACT_DESIGNER_NAME = "الحجة نفّوس يوسف شيخو النبهان"
 
 data class NormalizedGlyphPoint(
   val x: Float,

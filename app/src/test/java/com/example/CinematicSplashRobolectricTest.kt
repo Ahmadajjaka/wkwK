@@ -219,10 +219,10 @@ class CinematicSplashRobolectricTest {
   }
 
   @Test
-  fun `quran splash screen skip button exits cleanly and reciter candidates target Surah Al-Hijr Ayah 9`() {
+  fun `quran splash screen skip button exits cleanly and reciter candidates target Surah Ya-Sin Ayah 12`() {
     val candidates = com.example.audio.SplashQuranAudioController.RECITER_CANDIDATES
     assertTrue(candidates.isNotEmpty())
-    assertTrue(candidates.all { it.audioUrl.endsWith("/015009.mp3") })
+    assertTrue(candidates.all { it.audioUrl.endsWith("/036012.mp3") })
     assertEquals("dosari", candidates.first().id)
 
     var finished = false

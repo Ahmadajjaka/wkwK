@@ -42,7 +42,7 @@ data class QuranUiState(
   val ayahLoadError: String? = null,
   val mushafPageMode: Boolean = true,
   val fontSizeSp: Float = 24f,
-  val mushafFontStyle: MushafFontStyle = MushafFontStyle.AMIRI_QURAN,
+  val mushafFontStyle: MushafFontStyle = MushafFontStyle.KFGQPC_UTHMANIC_HAFS,
   val mushafPaperTheme: MushafPaperTheme = MushafPaperTheme.FOLLOW_APP_THEME,
   val mushafInkColor: MushafInkColor = MushafInkColor.AUTO,
   val mushafLineSpacing: MushafLineSpacing = MushafLineSpacing.BALANCED,

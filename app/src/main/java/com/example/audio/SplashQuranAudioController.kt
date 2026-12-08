@@ -40,10 +40,10 @@ data class SplashAudioUiState(
 )
 
 /**
- * Plays an emotional, impactful recitation of Surah Al-Hijr (15:9):
- * "إِنَّا نَحْنُ نَزَّلْنَا الذِّكْرَ وَإِنَّا لَهُ لَحَافِظُونَ"
- * using Media3 ExoPlayer with automatic fallback across renowned Khashi'ah reciters
- * and background local file caching for instant offline replay on future launches.
+ * Plays an emotional recitation of Surah Ya-Sin (36:12):
+ * "إِنَّا نَحْنُ نُحْىِ ٱلْمَوْتَىٰ وَنَكْتُبُ مَا قَدَّمُوا۟ وَءَاثَٰرَهُمْ..."
+ * in the voice of Sheikh Yasser Al-Dosari (with fallback reciters & background offline cache)
+ * at the Splash screen as Sadaqah Jariyah.
  */
 class SplashQuranAudioController(private val appContext: Context) {
 
@@ -157,7 +157,7 @@ class SplashQuranAudioController(private val appContext: Context) {
         .setHandleAudioBecomingNoisy(true)
         .build()
 
-      player.volume = if (muted) 0f else 0.72f
+      player.volume = if (muted) 0f else 0.78f
       player.addListener(object : Player.Listener {
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
           attachGentlePresenceBoost(audioSessionId)
@@ -248,37 +248,37 @@ class SplashQuranAudioController(private val appContext: Context) {
     private const val MIN_VALID_MP3_BYTES = 4_096L
 
     /**
-     * Ordered emotional / impactful reciters for Surah Al-Hijr (15:9):
-     * "إِنَّا نَحْنُ نَزَّلْنَا الذِّكْرَ وَإِنَّا لَهُ لَحَافِظُونَ"
+     * Ordered reciters for Surah Ya-Sin (36:12) led by Sheikh Yasser Al-Dosari:
+     * "إِنَّا نَحْنُ نُحْىِ ٱلْمَوْتَىٰ وَنَكْتُبُ مَا قَدَّمُوا۟ وَءَاثَٰرَهُمْ..."
      */
     val RECITER_CANDIDATES = listOf(
       SplashReciterCandidate(
         id = "dosari",
         nameAr = "الشيخ ياسر الدوسري",
         nameEn = "Sheikh Yasser Al-Dosari",
-        audioUrl = "https://everyayah.com/data/Yasser_Ad-Dussary_128kbps/015009.mp3",
-        cacheFileName = "hijr_015009_dosari.mp3"
+        audioUrl = "https://everyayah.com/data/Yasser_Ad-Dussary_128kbps/036012.mp3",
+        cacheFileName = "yasin_036012_dosari.mp3"
       ),
       SplashReciterCandidate(
         id = "qatami",
         nameAr = "الشيخ ناصر القطامي",
         nameEn = "Sheikh Nasser Al-Qatami",
-        audioUrl = "https://everyayah.com/data/Nasser_Alqatami_128kbps/015009.mp3",
-        cacheFileName = "hijr_015009_qatami.mp3"
+        audioUrl = "https://everyayah.com/data/Nasser_Alqatami_128kbps/036012.mp3",
+        cacheFileName = "yasin_036012_qatami.mp3"
       ),
       SplashReciterCandidate(
         id = "minshawi",
         nameAr = "الشيخ محمد صديق المنشاوي",
         nameEn = "Sheikh Mohamed Siddiq Al-Minshawi",
-        audioUrl = "https://everyayah.com/data/Minshawy_Mujawwad_192kbps/015009.mp3",
-        cacheFileName = "hijr_015009_minshawi.mp3"
+        audioUrl = "https://everyayah.com/data/Minshawy_Mujawwad_192kbps/036012.mp3",
+        cacheFileName = "yasin_036012_minshawi.mp3"
       ),
       SplashReciterCandidate(
         id = "afasy",
         nameAr = "الشيخ مشاري راشد العفاسي",
         nameEn = "Sheikh Mishary Rashid Alafasy",
-        audioUrl = "https://everyayah.com/data/Alafasy_128kbps/015009.mp3",
-        cacheFileName = "hijr_015009_afasy.mp3"
+        audioUrl = "https://everyayah.com/data/Alafasy_128kbps/036012.mp3",
+        cacheFileName = "yasin_036012_afasy.mp3"
       )
     )
 

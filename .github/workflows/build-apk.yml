@@ -12,6 +12,7 @@ on:
       - "*.gradle.kts"
       - "gradle.properties"
       - "gradlew"
+      - "cloudflare-worker/**"
       - ".github/workflows/build-apk.yml"
 
 permissions:
@@ -22,7 +23,73 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  deploy_cloudflare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run Cloudflare Worker unit tests
+        working-directory: cloudflare-worker
+        run: node --test test/worker.test.mjs
+
+      - name: Deploy Cloudflare Worker and sync secrets
+        working-directory: cloudflare-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NUMES_API_KEY: ${{ secrets.NUMES_API_KEY }}
+          WORKER_URL: ${{ secrets.CLOUDFLARE_WORKER_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set in GitHub Secrets. Skipping automatic Cloudflare Worker deployment."
+            {
+              echo "### Cloudflare Worker Deployment Skipped"
+              echo "Add \`CLOUDFLARE_API_TOKEN\`, \`CLOUDFLARE_ACCOUNT_ID\`, and \`NUMES_API_KEY\` to GitHub Repository Secrets to auto-deploy \`cloudflare-worker\` on every push."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [ -n "${NUMES_API_KEY:-}" ]; then
+            echo "Syncing NUMES_API_KEY to Cloudflare Worker Secrets..."
+            printf '%s' "$NUMES_API_KEY" | npx --yes wrangler@3 secret put NUMES_API_KEY
+          else
+            echo "::warning::NUMES_API_KEY secret is not set in GitHub Secrets; keeping existing Cloudflare Worker secret if already configured."
+          fi
+
+          echo "Deploying Cloudflare Worker (cloudflare-worker/wrangler.toml)..."
+          npx --yes wrangler@3 deploy
+
+          TARGET_CHAT_URL="${WORKER_URL:-https://bajaj.ghifaramamo.workers.dev/chat}"
+          TARGET_HEALTH_URL="${TARGET_CHAT_URL%/chat}/health"
+          echo "Verifying live Cloudflare Worker health at $TARGET_HEALTH_URL..."
+
+          HTTP_CODE="$(curl -sS -o /tmp/worker-health.json -w '%{http_code}' --max-time 20 "$TARGET_HEALTH_URL" || echo '000')"
+          echo "Cloudflare Worker /health HTTP status: $HTTP_CODE"
+          cat /tmp/worker-health.json || true
+          echo ""
+
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "::warning::Cloudflare Worker deployed, but /health returned HTTP $HTTP_CODE (check NUMES_API_KEY secret on Cloudflare)."
+          fi
+
+          {
+            echo "### Cloudflare Worker Deployed"
+            echo "- Health Endpoint: \`$TARGET_HEALTH_URL\` (HTTP \`$HTTP_CODE\`)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   build:
+    needs: deploy_cloudflare
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -160,6 +227,8 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Build APK with permanent key
+        env:
+          CLOUDFLARE_WORKER_URL: ${{ secrets.CLOUDFLARE_WORKER_URL }}
         shell: bash
         run: |
           set -euo pipefail

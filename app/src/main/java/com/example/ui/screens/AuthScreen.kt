@@ -171,15 +171,20 @@ fun AuthScreen(
             horizontalAlignment = Alignment.CenterHorizontally
           ) {
             Text(
-              text = "MAMO ISLAM",
+              text = if (isArabic) "سَكِينَة • SAKINA" else "SAKINA",
               style = MaterialTheme.typography.headlineMedium,
               color = ChampagneGoldBright,
               fontWeight = FontWeight.Bold
             )
             Text(
-              text = if (isArabic) "علامة MAMO • بإدارة أحمد نوار المامو" else "MAMO • Managed by Ahmed Nawar Al-Mamo",
+              text = if (isArabic) {
+                "صدقة جارية عن روح الحجة نفّوس يوسف شيخو النبهان"
+              } else {
+                "Sadaqah Jariyah: Al-Hajjah Nafous Yousef Sheikho Al-Nabhan"
+              },
               style = MaterialTheme.typography.labelSmall,
-              color = ChampagneGoldBright.copy(alpha = 0.9f)
+              color = ChampagneGoldBright.copy(alpha = 0.9f),
+              textAlign = TextAlign.Center
             )
           }
         }
@@ -187,7 +192,7 @@ fun AuthScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-          text = if (isArabic) "مرحباً بك في رحاب MAMO ISLAM" else "Welcome to MAMO ISLAM",
+          text = if (isArabic) "مرحباً بك في رحاب سَكِينَة" else "Welcome to Sakina",
           style = MaterialTheme.typography.titleLarge,
           textAlign = TextAlign.Center
         )

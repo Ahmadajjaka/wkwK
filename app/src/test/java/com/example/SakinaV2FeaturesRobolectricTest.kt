@@ -151,7 +151,7 @@ class SakinaV2FeaturesRobolectricTest {
     val morning = SakinaOfflineSpiritualReminders.buildPayloadForKind(SakinaReminderKind.MORNING_SALAWAT)!!
     assertTrue(morning.titleAr.contains("أصبحنا وأصبح الملك لله"))
     assertTrue(morning.bodyAr.contains("عطر فمك بالصلاة على النبي"))
-    assertTrue(morning.bodyAr.contains("أحمد نوار المامو"))
+    assertTrue(morning.bodyAr.contains("الحجة نفّوس يوسف شيخو النبهان"))
     assertEquals(SakinaOfflineSpiritualReminders.ROUTE_ADHKAR, morning.targetRoute)
 
     val morningNotif = SakinaOfflineSpiritualReminders.buildNotification(ctx, morning)

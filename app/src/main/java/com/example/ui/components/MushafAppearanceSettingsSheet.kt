@@ -115,7 +115,7 @@ fun MushafAppearanceSettingsSheet(
       ) {
         Column(modifier = Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
           Text(
-            text = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ ﴿١﴾ ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ ﴿٢﴾",
+            text = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ \u06DD١ ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ \u06DD٢",
             fontFamily = fontStyle.fontFamily,
             fontSize = fontSizeSp.coerceIn(18f, 30f).sp,
             lineHeight = (fontSizeSp.coerceIn(18f, 30f) * lineSpacing.multiplier).sp,

@@ -22,15 +22,20 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    val configuredWorkerUrl = (
+      project.findProperty("CLOUDFLARE_WORKER_URL")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv("CLOUDFLARE_WORKER_URL")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: "https://bajaj.ghifaramamo.workers.dev/chat"
+      ).replace("\"", "\\\"")
     buildConfigField(
       "String",
       "MAMO_AI_PROXY_URL",
-      "\"https://bajaj.ghifaramamo.workers.dev/chat\""
+      "\"$configuredWorkerUrl\""
     )
     buildConfigField(
       "String",
       "SAKINA_AI_CHAT_URL",
-      "\"https://bajaj.ghifaramamo.workers.dev/chat\""
+      "\"$configuredWorkerUrl\""
     )
   }
 

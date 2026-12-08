@@ -29,16 +29,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,6 +88,7 @@ import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.ApprovalPendingScreen
 import com.example.ui.screens.AudioLibraryScreen
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.DeceasedDuaScreen
 import com.example.ui.screens.ElectronicCounterScreen
 import com.example.ui.screens.HadithScreen
 import com.example.ui.screens.HomeScreen
@@ -99,6 +102,9 @@ import com.example.ui.screens.SakinaWelcomeScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SurahReaderScreen
 import com.example.ui.theme.ChampagneGold
+import com.example.ui.theme.ChampagneGoldBright
+import com.example.ui.theme.EmeraldDeep
+import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.MamoAppThemeStyle
 import com.example.ui.theme.MamoIslamTheme
 import com.example.ui.theme.WarmIvoryBackground
@@ -142,6 +148,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object CounterRoute
 @Serializable data object SunnahRoute
 @Serializable data object AchievementsRoute
+@Serializable data object DeceasedDuaRoute
 
 private data class PendingNotificationDeepLink(
   val nonce: Long,
@@ -223,6 +230,7 @@ class MainActivity : ComponentActivity() {
       val pendingDeepLink by pendingDeepLinkState
       var showSakinaWelcome by rememberSaveable { mutableStateOf(true) }
       var welcomeDismissedDayKey by rememberSaveable { mutableStateOf("") }
+      var openDeceasedDuaOnLaunch by rememberSaveable { mutableStateOf(false) }
 
       LaunchedEffect(introGateState, localSettings.lastWelcomeDayKey, todayKey, pendingDeepLink) {
         if (pendingDeepLink != null) {
@@ -251,14 +259,26 @@ class MainActivity : ComponentActivity() {
         Box(
           modifier = Modifier
             .fillMaxSize()
-            .background(if (showSakinaWelcome) WarmIvoryBackground else MaterialTheme.colorScheme.background)
+            .background(if (showSakinaWelcome) EmeraldDeep else MaterialTheme.colorScheme.background)
         ) {
           if (showSakinaWelcome) {
             SakinaWelcomeScreen(
               isArabic = isArabic,
               designerMessage = dailyDesignerMessage,
+              soundEnabled = localSettings.splashSoundEnabled,
+              autoAdvance = true,
+              onToggleSound = { enabled -> mainViewModel.toggleSplashSound(enabled) },
               onToggleLanguage = {
                 mainViewModel.toggleLanguage(if (isArabic) "en" else "ar")
+              },
+              onOpenDeceasedDua = {
+                openDeceasedDuaOnLaunch = true
+                welcomeDismissedDayKey = todayKey
+                showSakinaWelcome = false
+                mainViewModel.markDailyWelcomeSeenToday()
+              },
+              onShareReward = {
+                com.example.util.SadaqahShareHelper.launchShareApkChooser(this@MainActivity, isArabic)
               },
               onStartDay = {
                 welcomeDismissedDayKey = todayKey
@@ -310,6 +330,8 @@ class MainActivity : ComponentActivity() {
                 mainViewModel = mainViewModel,
                 pendingDeepLink = pendingDeepLink,
                 onConsumeDeepLink = { pendingDeepLinkState.value = null },
+                openDeceasedDuaOnLaunch = openDeceasedDuaOnLaunch,
+                onConsumeOpenDeceasedDua = { openDeceasedDuaOnLaunch = false },
                 onRegisterTrimMemory = { cb -> onMemoryPressureTrim = cb }
               )
             }
@@ -328,6 +350,8 @@ private fun MamoAuthenticatedApp(
   mainViewModel: MainViewModel,
   pendingDeepLink: PendingNotificationDeepLink? = null,
   onConsumeDeepLink: () -> Unit = {},
+  openDeceasedDuaOnLaunch: Boolean = false,
+  onConsumeOpenDeceasedDua: () -> Unit = {},
   onRegisterTrimMemory: ((() -> Unit)?) -> Unit = {}
 ) {
   val context = LocalContext.current
@@ -404,11 +428,18 @@ private fun MamoAuthenticatedApp(
     mainViewModel.refreshDailyInspiration(expandLargePool = false)
   }
 
+  LaunchedEffect(openDeceasedDuaOnLaunch) {
+    if (openDeceasedDuaOnLaunch) {
+      onConsumeOpenDeceasedDua()
+      navController.navigate(DeceasedDuaRoute) { launchSingleTop = true }
+    }
+  }
+
   val navBackStackEntry by navController.currentBackStackEntryAsState()
   val currentDest = navBackStackEntry?.destination
   var mushafFocusMode by rememberSaveable { mutableStateOf(true) }
   val isOnSurahReader = currentDest?.hasRoute<SurahReaderRoute>() == true
-  val hideShellChromeForMushaf = isOnSurahReader && mushafFocusMode
+  val hideFloatingVoiceOrbForMushaf = isOnSurahReader && mushafFocusMode
 
   val currentVoiceScreen = remember(currentDest) {
     when {
@@ -818,31 +849,42 @@ private fun MamoAuthenticatedApp(
     Scaffold(
       contentWindowInsets = WindowInsets.safeDrawing,
       bottomBar = {
-        if (!hideShellChromeForMushaf) {
-          Column {
-            if (audioState.reciters.isNotEmpty() && (audioState.hasActivePlaybackSession || audioState.isPlaying)) {
-              val currentDl = downloads.firstOrNull {
-                it.reciterId == audioState.currentReciter?.id && it.surahNumber == audioState.currentSurahNumber
-              }
-              QuranAudioMiniPlayerBar(
-                audioState = audioState,
-                onTogglePlayPause = { audioViewModel.togglePlayPause() },
-                onSwitchReciter = { audioViewModel.selectReciter(it, keepCurrentSurahAndAyah = true) },
-                onOpenFullPlayer = { audioViewModel.setFullPlayerOpen(true) },
-                isCurrentSurahOffline = currentDl?.status == com.example.data.model.DownloadStatus.COMPLETED.name,
-                onStopAudio = { audioViewModel.stopPlayback() }
-              )
+        val barColors = NavigationBarItemDefaults.colors(
+          selectedIconColor = ChampagneGoldBright,
+          selectedTextColor = ChampagneGoldBright,
+          indicatorColor = EmeraldPrimary,
+          unselectedIconColor = WarmIvoryBackground.copy(alpha = 0.72f),
+          unselectedTextColor = WarmIvoryBackground.copy(alpha = 0.72f)
+        )
+        Column {
+          if (audioState.reciters.isNotEmpty() &&
+            !hideFloatingVoiceOrbForMushaf &&
+            (audioState.hasActivePlaybackSession || audioState.isPlaying)
+          ) {
+            val currentDl = downloads.firstOrNull {
+              it.reciterId == audioState.currentReciter?.id && it.surahNumber == audioState.currentSurahNumber
             }
+            QuranAudioMiniPlayerBar(
+              audioState = audioState,
+              onTogglePlayPause = { audioViewModel.togglePlayPause() },
+              onSwitchReciter = { audioViewModel.selectReciter(it, keepCurrentSurahAndAyah = true) },
+              onOpenFullPlayer = { audioViewModel.setFullPlayerOpen(true) },
+              isCurrentSurahOffline = currentDl?.status == com.example.data.model.DownloadStatus.COMPLETED.name,
+              onStopAudio = { audioViewModel.stopPlayback() }
+            )
+          }
           if (!useRail) {
             HorizontalDivider(thickness = 0.8.dp, color = ChampagneGold.copy(alpha = 0.35f))
             NavigationBar(
-              containerColor = MaterialTheme.colorScheme.surface
+              containerColor = EmeraldDeep,
+              contentColor = WarmIvoryBackground
             ) {
               NavigationBarItem(
                 selected = currentDest?.hasRoute<HomeRoute>() == true,
                 onClick = { navigateTopLevel(HomeRoute) },
                 icon = { Icon(Icons.Filled.Home, contentDescription = AppStrings.navHome(isArabic)) },
                 label = { Text(AppStrings.navHome(isArabic), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                colors = barColors,
                 modifier = Modifier.testTag("nav_home")
               )
               NavigationBarItem(
@@ -850,70 +892,86 @@ private fun MamoAuthenticatedApp(
                 onClick = { navigateTopLevel(QuranRoute) },
                 icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = AppStrings.navQuran(isArabic)) },
                 label = { Text(AppStrings.navQuran(isArabic), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                colors = barColors,
                 modifier = Modifier.testTag("nav_quran")
-              )
-              NavigationBarItem(
-                selected = currentDest?.hasRoute<AudioRoute>() == true,
-                onClick = { navigateTopLevel(AudioRoute) },
-                icon = { Icon(Icons.Filled.GraphicEq, contentDescription = AppStrings.navAudio(isArabic)) },
-                label = { Text(AppStrings.navAudio(isArabic), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                modifier = Modifier.testTag("nav_audio")
               )
               NavigationBarItem(
                 selected = currentDest?.hasRoute<AdhkarRoute>() == true,
                 onClick = { navigateTopLevel(AdhkarRoute) },
                 icon = { Icon(Icons.Filled.Favorite, contentDescription = AppStrings.navAdhkar(isArabic)) },
                 label = { Text(AppStrings.navAdhkar(isArabic), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                colors = barColors,
                 modifier = Modifier.testTag("nav_adhkar")
+              )
+              NavigationBarItem(
+                selected = currentDest?.hasRoute<CounterRoute>() == true,
+                onClick = { navigateTopLevel(CounterRoute) },
+                icon = { Icon(Icons.Filled.TouchApp, contentDescription = if (isArabic) "التسبيح" else "Tasbeeh") },
+                label = { Text(if (isArabic) "التسبيح" else "Tasbeeh", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                colors = barColors,
+                modifier = Modifier.testTag("nav_counter")
               )
               NavigationBarItem(
                 selected = currentDest?.hasRoute<MoreRoute>() == true,
                 onClick = { navigateTopLevel(MoreRoute) },
                 icon = { Icon(Icons.Filled.MoreHoriz, contentDescription = AppStrings.navMore(isArabic)) },
                 label = { Text(AppStrings.navMore(isArabic), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                colors = barColors,
                 modifier = Modifier.testTag("nav_more")
               )
             }
           }
         }
-        }
       }
     ) { innerPadding ->
       Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-        if (useRail && !hideShellChromeForMushaf) {
+        if (useRail) {
+          val railColors = NavigationRailItemDefaults.colors(
+            selectedIconColor = ChampagneGoldBright,
+            selectedTextColor = ChampagneGoldBright,
+            indicatorColor = EmeraldPrimary,
+            unselectedIconColor = WarmIvoryBackground.copy(alpha = 0.72f),
+            unselectedTextColor = WarmIvoryBackground.copy(alpha = 0.72f)
+          )
           NavigationRail(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = EmeraldDeep,
+            contentColor = WarmIvoryBackground,
             modifier = Modifier.fillMaxHeight()
           ) {
             NavigationRailItem(
               selected = currentDest?.hasRoute<HomeRoute>() == true,
               onClick = { navigateTopLevel(HomeRoute) },
               icon = { Icon(Icons.Filled.Home, contentDescription = AppStrings.navHome(isArabic)) },
-              label = { Text(AppStrings.navHome(isArabic)) }
+              label = { Text(AppStrings.navHome(isArabic)) },
+              colors = railColors
             )
             NavigationRailItem(
               selected = currentDest?.hasRoute<QuranRoute>() == true || currentDest?.hasRoute<SurahReaderRoute>() == true,
               onClick = { navigateTopLevel(QuranRoute) },
               icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = AppStrings.navQuran(isArabic)) },
-              label = { Text(AppStrings.navQuran(isArabic)) }
-            )
-            NavigationRailItem(
-              selected = currentDest?.hasRoute<AudioRoute>() == true,
-              onClick = { navigateTopLevel(AudioRoute) },
-              icon = { Icon(Icons.Filled.GraphicEq, contentDescription = AppStrings.navAudio(isArabic)) },
-              label = { Text(AppStrings.navAudio(isArabic)) }
+              label = { Text(AppStrings.navQuran(isArabic)) },
+              colors = railColors
             )
             NavigationRailItem(
               selected = currentDest?.hasRoute<AdhkarRoute>() == true,
               onClick = { navigateTopLevel(AdhkarRoute) },
               icon = { Icon(Icons.Filled.Favorite, contentDescription = AppStrings.navAdhkar(isArabic)) },
-              label = { Text(AppStrings.navAdhkar(isArabic)) }
+              label = { Text(AppStrings.navAdhkar(isArabic)) },
+              colors = railColors
+            )
+            NavigationRailItem(
+              selected = currentDest?.hasRoute<CounterRoute>() == true,
+              onClick = { navigateTopLevel(CounterRoute) },
+              icon = { Icon(Icons.Filled.TouchApp, contentDescription = if (isArabic) "التسبيح" else "Tasbeeh") },
+              label = { Text(if (isArabic) "التسبيح" else "Tasbeeh") },
+              colors = railColors
             )
             NavigationRailItem(
               selected = currentDest?.hasRoute<MoreRoute>() == true,
               onClick = { navigateTopLevel(MoreRoute) },
               icon = { Icon(Icons.Filled.MoreHoriz, contentDescription = AppStrings.navMore(isArabic)) },
-              label = { Text(AppStrings.navMore(isArabic)) }
+              label = { Text(AppStrings.navMore(isArabic)) },
+              colors = railColors
             )
           }
         }
@@ -990,6 +1048,7 @@ private fun MamoAuthenticatedApp(
                 onOpenAutoAdhanConsent = { showAutoAdhanDialog = true },
                 weeklyScore = weeklyAiEvaluation.weeklyScore,
                 onNavigateAchievements = { navController.navigate(AchievementsRoute) },
+                onNavigateDeceasedDua = { navController.navigate(DeceasedDuaRoute) },
                 blessedDayAlert = if (localSettings.blessedDaysReminderEnabled) {
                   SakinaOfflineSpiritualReminders.findActiveOrUpcomingBlessedDay(
                     timeZone = MamoTimeZoneHelper.resolveTimeZone(localSettings.cityTimeZoneId)
@@ -1190,7 +1249,8 @@ private fun MamoAuthenticatedApp(
                 onRescheduleWorkManagerAlerts = { prayerViewModel.forceRescheduleWorkManagerAlerts() },
                 onVoiceMicClick = triggerVoiceMicForScreen,
                 isVoiceListeningHere = voiceState.phase == VoiceAssistantPhase.LISTENING &&
-                  voiceState.activeScreen == VoiceScreenContext.PRAYERS
+                  voiceState.activeScreen == VoiceScreenContext.PRAYERS,
+                onOpenSettings = { navController.navigate(SettingsRoute) }
               )
             }
 
@@ -1219,7 +1279,12 @@ private fun MamoAuthenticatedApp(
                 onNavigateSettings = { navController.navigate(SettingsRoute) },
                 onNavigateSunnah = { navController.navigate(SunnahRoute) },
                 onNavigatePrayers = { navController.navigate(PrayerQiblaRoute) },
-                onNavigateAchievements = { navController.navigate(AchievementsRoute) }
+                onNavigateAchievements = { navController.navigate(AchievementsRoute) },
+                onNavigateDeceasedDua = { navController.navigate(DeceasedDuaRoute) },
+                onShareApkReward = {
+                  com.example.util.SadaqahShareHelper.launchShareApkChooser(context, isArabic)
+                },
+                onNavigateAudio = { navigateTopLevel(AudioRoute) }
               )
             }
 
@@ -1303,7 +1368,12 @@ private fun MamoAuthenticatedApp(
                 voiceSelectedCategoryId = voiceAdhkarCategoryOverride,
                 onVoiceMicClick = triggerVoiceMicForScreen,
                 isVoiceListeningHere = voiceState.phase == VoiceAssistantPhase.LISTENING &&
-                  voiceState.activeScreen == VoiceScreenContext.ADHKAR
+                  voiceState.activeScreen == VoiceScreenContext.ADHKAR,
+                bookmarks = bookmarks,
+                onToggleFavoriteDua = { duaId, src, txt ->
+                  mainViewModel.toggleDuaBookmark(duaId, src, txt)
+                },
+                onNavigateDeceasedDua = { navController.navigate(DeceasedDuaRoute) }
               )
             }
 
@@ -1389,6 +1459,16 @@ private fun MamoAuthenticatedApp(
               )
             }
 
+            composable<DeceasedDuaRoute> {
+              DeceasedDuaScreen(
+                isArabic = isArabic,
+                onBack = { navController.popBackStack() },
+                onShareApkReward = {
+                  com.example.util.SadaqahShareHelper.launchShareApkChooser(context, isArabic)
+                }
+              )
+            }
+
             composable<MamoAiRoute> {
               MamoAiScreen(
                 isArabic = isArabic,
@@ -1399,6 +1479,9 @@ private fun MamoAuthenticatedApp(
                 },
                 onRetryQuestion = { errorMessageId ->
                   aiViewModel.retryMessage(errorMessageId)
+                },
+                onCheckServerHealth = {
+                  aiViewModel.checkServerHealth()
                 },
                 externalDraftPrompt = voiceMamoAiPromptDraft,
                 onConsumeExternalDraftPrompt = { voiceMamoAiPromptDraft = null },
@@ -1495,7 +1578,7 @@ private fun MamoAuthenticatedApp(
             }
           }
 
-          if (!hideShellChromeForMushaf) {
+          if (!hideFloatingVoiceOrbForMushaf) {
             VoiceOrb3D(
               phase = voiceState.phase,
               liveRmsNormalized = voiceState.liveRmsNormalized,

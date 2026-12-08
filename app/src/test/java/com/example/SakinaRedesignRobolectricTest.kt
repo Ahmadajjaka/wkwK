@@ -53,7 +53,7 @@ class SakinaRedesignRobolectricTest {
   val composeRule = createComposeRule()
 
   @Test
-  fun `daily designer messages rotate across consecutive days and credit Ahmed Nawar Al Mamo`() {
+  fun `daily designer messages rotate across consecutive days and carry Sadaqah Jariyah credit`() {
     val messages = (1..15).map { day ->
       val key = "2026-12-%02d".format(day)
       SakinaDailyDesignerMessages.forDate(key)
@@ -62,17 +62,22 @@ class SakinaRedesignRobolectricTest {
     for (i in 1 until messages.size) {
       assertNotEquals(messages[i - 1].messageAr, messages[i].messageAr)
     }
-    assertEquals("أحمد نوار المامو", messages.first().authorAr)
+    assertEquals(com.example.util.SadaqahShareHelper.SHORT_CREDIT_AR, messages.first().authorAr)
   }
 
   @Test
-  fun `daily designer pool contains 10000 unique religious messages rotating daily by Ahmed Nawar`() {
+  fun `daily designer pool contains 10000 unique religious messages dedicated to Sadaqah Jariyah`() {
     assertEquals(10_000, SakinaDailyDesignerMessages.TOTAL_MESSAGES)
     val allArabic = (0 until SakinaDailyDesignerMessages.TOTAL_MESSAGES)
       .map { SakinaDailyDesignerMessages.forIndex(it, "2026-12-06") }
     assertEquals(10_000, allArabic.map { it.messageAr }.toSet().size)
     assertEquals(10_000, allArabic.map { it.messageEn }.toSet().size)
-    assertTrue(allArabic.all { it.displayNumber in 1..10_000 && it.authorAr == "أحمد نوار المامو" })
+    assertTrue(
+      allArabic.all {
+        it.displayNumber in 1..10_000 &&
+          it.authorAr == com.example.util.SadaqahShareHelper.SHORT_CREDIT_AR
+      }
+    )
   }
 
   @Test
@@ -87,9 +92,11 @@ class SakinaRedesignRobolectricTest {
 
   @Config(sdk = [36], qualifiers = "w412dp-h900dp")
   @Test
-  fun `sakina welcome screen displays brand, designer signature, daily message, and start button`() {
+  fun `sakina welcome screen displays emerald Sadaqah Jariyah dedication, prayer, and direct buttons`() {
     val msg = SakinaDailyDesignerMessages.forDate("2026-12-06")
     var started = false
+    var openedDua = false
+    var sharedReward = false
 
     composeRule.setContent {
       MamoIslamTheme(darkTheme = false, isArabic = true) {
@@ -97,19 +104,30 @@ class SakinaRedesignRobolectricTest {
           SakinaWelcomeScreen(
             isArabic = true,
             designerMessage = msg,
+            onOpenDeceasedDua = { openedDua = true },
+            onShareReward = { sharedReward = true },
             onStartDay = { started = true }
           )
         }
       }
     }
     composeRule.waitForIdle()
-    composeRule.onNodeWithTag("sakina_welcome_brand_title").assertIsDisplayed().assertTextContains("سَكِينَة")
-    composeRule.onNodeWithTag("sakina_welcome_daily_message").assertIsDisplayed().assertTextContains(msg.messageAr)
+    composeRule.onNodeWithTag("sakina_welcome_brand_title").assertIsDisplayed().assertTextContains("نور", substring = true)
+    composeRule.onNodeWithTag("sakina_welcome_deceased_dedication")
+      .assertIsDisplayed()
+      .assertTextContains("هذا العمل لوجه الله ولروح المرحومة", substring = true)
+    composeRule.onNodeWithTag("sakina_welcome_dedication_dua")
+      .assertIsDisplayed()
+      .assertTextContains("اللهم اجعله نوراً وأجراً لا ينقطع", substring = true)
     composeRule.onNodeWithTag("sakina_welcome_designer_credit")
       .assertIsDisplayed()
-      .assertTextContains("أحمد نوار المامو", substring = true)
+      .assertTextContains("نفوس يوسف شيخو النبهان", substring = true)
+    composeRule.onNodeWithTag("sakina_welcome_open_dua_button").assertIsDisplayed().performClick()
+    composeRule.onNodeWithTag("sakina_welcome_share_reward_button").assertIsDisplayed().performClick()
     composeRule.onNodeWithTag("sakina_start_day_button").assertIsDisplayed().performClick()
     composeRule.waitForIdle()
+    assertTrue(openedDua)
+    assertTrue(sharedReward)
     assertTrue(started)
   }
 
@@ -328,5 +346,66 @@ class SakinaRedesignRobolectricTest {
     composeRule.waitForIdle()
     assertEquals(listOf(SakinaPermissionStep.EXACT_ALARMS), requestedSteps)
     assertFalse(approved)
+  }
+
+  @Config(sdk = [36], qualifiers = "w412dp-h900dp")
+  @Test
+  fun `deceased dua screen displays prayers, ameen counter, and share apk reward intent`() {
+    var shareRewardClicked = false
+
+    composeRule.setContent {
+      MamoIslamTheme(darkTheme = false, isArabic = true) {
+        com.example.ui.screens.DeceasedDuaScreen(
+          isArabic = true,
+          onBack = {},
+          onShareApkReward = { shareRewardClicked = true }
+        )
+      }
+    }
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("deceased_dua_hero_card").assertIsDisplayed()
+    composeRule.onNodeWithTag("deceased_dua_share_apk_button").assertIsDisplayed().performClick()
+    composeRule.onNodeWithTag("deceased_dua_ameen_button_dua_maghfirah").assertIsDisplayed().performClick()
+    composeRule.waitForIdle()
+    assertTrue(shareRewardClicked)
+    composeRule.onNodeWithText("آمين × 1", substring = true).assertIsDisplayed()
+
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val shareIntent = com.example.util.SadaqahShareHelper.buildShareApkIntent(context, isArabic = true)
+    assertEquals(android.content.Intent.ACTION_SEND, shareIntent.action)
+    assertTrue(
+      shareIntent.getStringExtra(android.content.Intent.EXTRA_TEXT).orEmpty()
+        .contains("الحجة نفّوس يوسف شيخو النبهان")
+    )
+  }
+
+  @Config(sdk = [36], qualifiers = "w412dp-h900dp")
+  @Test
+  fun `more hub displays deceased dua and share apk reward tiles and triggers callbacks`() {
+    var duaNavigatedFromMore = false
+    var shareFromMoreClicked = false
+
+    composeRule.setContent {
+      MamoIslamTheme(darkTheme = false, isArabic = true) {
+        com.example.ui.screens.MoreHubScreen(
+          isArabic = true,
+          isVerifiedAdmin = false,
+          onNavigateAdhkar = {},
+          onNavigateHadith = {},
+          onNavigateAi = {},
+          onNavigateIslamicContent = {},
+          onNavigatePro = {},
+          onNavigateAdmin = {},
+          onNavigateDeceasedDua = { duaNavigatedFromMore = true },
+          onShareApkReward = { shareFromMoreClicked = true }
+        )
+      }
+    }
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("more_deceased_dua_tile").assertIsDisplayed().performClick()
+    composeRule.onNodeWithTag("more_share_reward_tile").assertIsDisplayed().performClick()
+    composeRule.waitForIdle()
+    assertTrue(duaNavigatedFromMore)
+    assertTrue(shareFromMoreClicked)
   }
 }

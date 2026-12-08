@@ -11,8 +11,8 @@ data class SakinaDesignerMessage(
   val dateKey: String,
   val messageAr: String,
   val messageEn: String,
-  val authorAr: String = "أحمد نوار المامو",
-  val authorEn: String = "Ahmed Nawar Al-Mamo",
+  val authorAr: String = SadaqahShareHelper.SHORT_CREDIT_AR,
+  val authorEn: String = SadaqahShareHelper.SHORT_CREDIT_EN,
   val displayNumber: Int = id + 1,
   val totalMessages: Int = SakinaDailyDesignerMessages.TOTAL_MESSAGES,
   val categoryAr: String = "",
@@ -20,10 +20,8 @@ data class SakinaDesignerMessage(
 )
 
 /**
- * 10,000 distinct daily-rotating religious advice messages from designer Ahmed Nawar Al-Mamo
- * ("أحمد نوار المامو"). Uses a bijective coprime stride across 25 core Islamic themes ×
- * 20 motivational openings × 20 spiritual closings so consecutive days rotate across different
- * themes without repeating a single message for 10,000 consecutive days (~27.4 years).
+ * 10,000 distinct daily-rotating religious reminders dedicated as Sadaqah Jariyah
+ * for the late Al-Hajjah Nafous Yousef Sheikho Al-Nabhan ("الحجة نفّوس يوسف شيخو النبهان").
  */
 object SakinaDailyDesignerMessages {
   const val TOTAL_MESSAGES = 10_000

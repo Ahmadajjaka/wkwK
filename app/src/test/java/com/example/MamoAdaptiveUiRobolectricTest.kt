@@ -899,12 +899,12 @@ class MamoAdaptiveUiRobolectricTest {
     // Duplicate click during film must be ignored (bulb no longer interactive)
     composeRule.onNodeWithTag("splash_bulb_trigger").assertDoesNotExist()
 
-    // Advance into RTL calligraphy formation of "أحمد نوار المامو" (before Makkah Shader scene)
+    // Advance into RTL calligraphy formation (before Makkah Shader scene)
     composeRule.mainClock.advanceTimeBy(2_300L)
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("splash_formed_name_3d")
       .assertExists()
-      .assertTextContains("أحمد نوار المامو")
+      .assertTextContains(com.example.ui.components.EXACT_DESIGNER_NAME)
     composeRule.onNodeWithTag("splash_cinema_makkah_shader_backdrop").assertDoesNotExist()
 
     // Advance AFTER name formation into progressive Shader Time-Travel & Makkah/Kaaba backdrop

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
@@ -101,11 +102,11 @@ import com.example.data.model.TranslationLanguage
 import com.example.ui.components.AyahRecitationPickerSheet
 import com.example.ui.components.InlineVoiceMicButton
 import com.example.ui.components.MushafAppearanceSettingsSheet
-import com.example.ui.theme.AmiriQuranFont
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.ChampagneGoldBright
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.KfgqpcUthmanicHafsFont
 import com.example.ui.theme.MamoAppThemeStyle
 import com.example.ui.theme.MamoThemeExtras
 import com.example.ui.theme.MushafFontStyle
@@ -180,8 +181,7 @@ fun QuranScreen(
       ) {
         Text(
           text = if (isArabic) "القرآن الكريم" else "The Noble Quran",
-          fontFamily = AmiriQuranFont,
-          fontSize = 26.sp,
+          style = MaterialTheme.typography.headlineSmall,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.primary
         )
@@ -390,9 +390,9 @@ fun QuranScreen(
                 Column(modifier = Modifier.padding(12.dp)) {
                   Text(
                     text = ayah.textUthmani,
-                    fontFamily = AmiriQuranFont,
-                    fontSize = 20.sp,
-                    lineHeight = 34.sp
+                    fontFamily = KfgqpcUthmanicHafsFont,
+                    fontSize = 21.sp,
+                    lineHeight = 36.sp
                   )
                   Spacer(modifier = Modifier.height(4.dp))
                   Text(
@@ -437,8 +437,8 @@ fun QuranScreen(
                 Column(modifier = Modifier.weight(1f)) {
                   Text(
                     text = surah.nameAr,
-                    fontFamily = AmiriQuranFont,
-                    fontSize = 22.sp,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                   )
@@ -509,7 +509,7 @@ fun QuranScreen(
                   Text(bm.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                   if (!bm.subtitle.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(bm.subtitle, fontFamily = AmiriQuranFont, fontSize = 18.sp)
+                    Text(bm.subtitle, fontFamily = KfgqpcUthmanicHafsFont, fontSize = 19.sp)
                   }
                 }
               }
@@ -658,217 +658,156 @@ fun SurahReaderScreen(
         )
     ) {
       if (focusMode && quranState.mushafPageMode) {
-        // Minimal Full-Screen Focus Mode HUD (does not occlude the Quran page; Stop button sits under audio icon)
-        BoxWithConstraints(
+        val currentSurah = quranState.selectedSurah
+          ?: quranState.surahs.firstOrNull { it.number == surahNumber }
+        val revelationMeta = if (currentSurah != null) {
+          "${currentSurah.revelationTypeAr} • ${currentSurah.ayahCount} آية"
+        } else {
+          "ص ${QuranIntegrityValidator.toArabicIndicDigits(quranState.currentPageNumber)}"
+        }
+
+        // Reference Image 3: Curved Dark Emerald Noor Wa Rahma Header + Ornamental Cream Surah Pill
+        Surface(
+          color = EmeraldDeep,
+          shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
+          shadowElevation = 4.dp,
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
             .testTag("mushaf_focus_hud")
         ) {
-          val isCompactHud = maxWidth < 400.dp
-          val playPauseAndStopControl: @Composable () -> Unit = {
-            // Audio Icon with 'توقيف التسجيل' directly underneath its icon
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
               IconButton(
-                onClick = {
-                  if (audioState.currentSurahNumber == surahNumber && audioState.isPlaying) {
-                    onTogglePlayPause()
-                  } else {
-                    onPlaySurah(surahNumber, highlightedAyah)
-                  }
-                },
-                modifier = Modifier.size(48.dp).testTag("reader_play_toggle")
+                onClick = onBack,
+                modifier = Modifier.size(48.dp).testTag("reader_back_button")
               ) {
                 Icon(
-                  imageVector = if (audioState.currentSurahNumber == surahNumber && audioState.isPlaying) {
-                    Icons.Filled.Pause
-                  } else Icons.Filled.PlayArrow,
-                  contentDescription = "Play or Pause",
-                  tint = resolvedMushafPalette.borderColor
+                  Icons.AutoMirrored.Filled.ArrowBack,
+                  contentDescription = if (isArabic) "رجوع" else "Back",
+                  tint = ChampagneGoldBright
                 )
               }
-              if (hasAudioSession) {
-                Surface(
-                  onClick = onStopAudio,
-                  color = MaterialTheme.colorScheme.errorContainer,
-                  shape = RoundedCornerShape(10.dp),
-                  modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 32.dp)
-                    .testTag("reader_stop_audio_button")
-                ) {
-                  Row(
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                  ) {
-                    Icon(
-                      imageVector = Icons.Filled.Stop,
-                      contentDescription = "توقيف التسجيل",
-                      tint = MaterialTheme.colorScheme.onErrorContainer,
-                      modifier = Modifier.size(12.dp)
-                    )
-                    Text(
-                      text = if (isArabic) "توقيف التسجيل" else "Stop",
-                      style = MaterialTheme.typography.labelSmall,
-                      fontSize = 10.sp,
-                      color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                  }
-                }
+              IconButton(
+                onClick = { onToggleFocusMode(false) },
+                modifier = Modifier.size(48.dp).testTag("mushaf_focus_mode_toggle")
+              ) {
+                Icon(
+                  Icons.Filled.Tune,
+                  contentDescription = if (isArabic) "إظهار الأدوات" else "Show Controls",
+                  tint = WarmIvoryBackground.copy(alpha = 0.85f)
+                )
+              }
+            }
+
+            Column(
+              modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+              horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+              Text(
+                text = if (isArabic) "نور ورحمة" else "Noor Wa Rahma",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = ChampagneGoldBright,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+              Text(
+                text = if (isArabic) "طريقك إلى الطمأنينة" else "Your path to serenity",
+                style = MaterialTheme.typography.labelSmall,
+                color = WarmIvoryBackground.copy(alpha = 0.82f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              InlineVoiceMicButton(
+                tagSuffix = "reader",
+                isListeningHere = isVoiceListeningHere,
+                onClick = onVoiceMicClick,
+                contentDescriptionText = if (isArabic) "أمر صوتي للمصحف" else "Mushaf Voice Command"
+              )
+              IconButton(
+                onClick = { isIndexDrawerOpen = true },
+                modifier = Modifier.size(48.dp).testTag("mushaf_side_index_button")
+              ) {
+                Icon(
+                  Icons.Filled.Search,
+                  contentDescription = if (isArabic) "الفهرس والبحث" else "Index & Search",
+                  tint = WarmIvoryBackground
+                )
               }
             }
           }
+        }
 
-          if (isCompactHud) {
+        // Cream Pill Surah Selector matching Reference Image 3
+        Surface(
+          onClick = { isIndexDrawerOpen = true },
+          shape = RoundedCornerShape(22.dp),
+          color = Color(0xFFFBF7EE),
+          border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.55f)),
+          shadowElevation = 2.dp,
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .testTag("mushaf_surah_pill_selector")
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Icon(
+              imageVector = Icons.Filled.KeyboardArrowDown,
+              contentDescription = null,
+              tint = EmeraldDeep,
+              modifier = Modifier.size(22.dp)
+            )
             Column(
-              modifier = Modifier.fillMaxWidth(),
-              verticalArrangement = Arrangement.spacedBy(2.dp)
+              modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+              horizontalAlignment = Alignment.CenterHorizontally
             ) {
               Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-              ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                  IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.size(48.dp).testTag("reader_back_button")
-                  ) {
-                    Icon(
-                      Icons.AutoMirrored.Filled.ArrowBack,
-                      contentDescription = "Back",
-                      tint = resolvedMushafPalette.borderColor
-                    )
-                  }
-                  AssistChip(
-                    onClick = { isIndexDrawerOpen = true },
-                    leadingIcon = { Icon(Icons.Filled.Menu, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text(if (isArabic) "الفهرس" else "Index") },
-                    modifier = Modifier.testTag("mushaf_side_index_button")
-                  )
-                }
-                Column(
-                  modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-                  horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                  Text(
-                    text = "$surahName • ص ${QuranIntegrityValidator.toArabicIndicDigits(quranState.currentPageNumber)}",
-                    fontFamily = AmiriQuranFont,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = resolvedMushafPalette.borderColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                  )
-                }
-              }
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
               ) {
                 Text(
-                  text = if (isArabic) "وضع التركيز • مرّر لتقليب الصفحات" else "Focus Mode • Swipe to flip pages",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = resolvedMushafPalette.inkColor.copy(alpha = 0.65f),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.weight(1f).padding(end = 6.dp)
+                  text = "۞",
+                  color = ChampagneGold,
+                  fontSize = 15.sp
                 )
-                Row(
-                  verticalAlignment = Alignment.Top,
-                  horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                  InlineVoiceMicButton(
-                    tagSuffix = "reader",
-                    isListeningHere = isVoiceListeningHere,
-                    onClick = onVoiceMicClick,
-                    contentDescriptionText = if (isArabic) "أمر صوتي للمصحف" else "Mushaf Voice Command"
-                  )
-                  IconButton(
-                    onClick = { onToggleFocusMode(false) },
-                    modifier = Modifier.size(48.dp).testTag("mushaf_focus_mode_toggle")
-                  ) {
-                    Icon(
-                      Icons.Filled.Tune,
-                      contentDescription = if (isArabic) "إظهار الأدوات" else "Show Controls",
-                      tint = resolvedMushafPalette.borderColor
-                    )
-                  }
-                  playPauseAndStopControl()
-                }
-              }
-            }
-          } else {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                  onClick = onBack,
-                  modifier = Modifier.size(48.dp).testTag("reader_back_button")
-                ) {
-                  Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = resolvedMushafPalette.borderColor
-                  )
-                }
-                AssistChip(
-                  onClick = { isIndexDrawerOpen = true },
-                  leadingIcon = { Icon(Icons.Filled.Menu, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                  label = { Text(if (isArabic) "الفهرس" else "Index") },
-                  modifier = Modifier.testTag("mushaf_side_index_button")
-                )
-              }
-
-              Column(
-                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-              ) {
                 Text(
                   text = "$surahName • ص ${QuranIntegrityValidator.toArabicIndicDigits(quranState.currentPageNumber)}",
-                  fontFamily = AmiriQuranFont,
-                  fontSize = 17.sp,
+                  style = MaterialTheme.typography.titleMedium,
                   fontWeight = FontWeight.Bold,
-                  color = resolvedMushafPalette.borderColor,
+                  color = EmeraldDeep,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                  text = if (isArabic) "وضع التركيز • مرّر لتقليب الصفحات" else "Focus Mode • Swipe to flip pages",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = resolvedMushafPalette.inkColor.copy(alpha = 0.65f),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
+                  text = "۞",
+                  color = ChampagneGold,
+                  fontSize = 15.sp
                 )
               }
-
-              Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-              ) {
-                InlineVoiceMicButton(
-                  tagSuffix = "reader",
-                  isListeningHere = isVoiceListeningHere,
-                  onClick = onVoiceMicClick,
-                  contentDescriptionText = if (isArabic) "أمر صوتي للمصحف" else "Mushaf Voice Command"
-                )
-                IconButton(
-                  onClick = { onToggleFocusMode(false) },
-                  modifier = Modifier.size(48.dp).testTag("mushaf_focus_mode_toggle")
-                ) {
-                  Icon(
-                    Icons.Filled.Tune,
-                    contentDescription = if (isArabic) "إظهار الأدوات" else "Show Controls",
-                    tint = resolvedMushafPalette.borderColor
-                  )
-                }
-                playPauseAndStopControl()
-              }
+              Text(
+                text = revelationMeta,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
             }
+            Spacer(modifier = Modifier.size(22.dp))
           }
         }
       } else {
@@ -889,8 +828,7 @@ fun SurahReaderScreen(
                   } else {
                     surahName
                   },
-                  fontFamily = AmiriQuranFont,
-                  fontSize = 21.sp,
+                  style = MaterialTheme.typography.titleLarge,
                   fontWeight = FontWeight.Bold,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis
@@ -1221,6 +1159,234 @@ fun SurahReaderScreen(
             }
           }
         }
+
+        // Reference Image 3: Bottom 5-control strip (Prev Surah · Play Recitation · Aa · Bookmark · Next Surah)
+        if (focusMode) {
+          val activeSurahIdx = quranState.surahs.indexOfFirst { it.number == surahNumber }
+          val prevSurah = if (activeSurahIdx > 0) quranState.surahs[activeSurahIdx - 1] else null
+          val nextSurah = if (activeSurahIdx >= 0 && activeSurahIdx + 1 < quranState.surahs.size) {
+            quranState.surahs[activeSurahIdx + 1]
+          } else null
+          val leadAyah = quranState.pageAyahs.firstOrNull() ?: quranState.ayahs.firstOrNull()
+          val isPageBookmarked = leadAyah != null && bookmarks.any {
+            it.refKey == "quran_${leadAyah.surahNumber}_${leadAyah.numberInSurah}"
+          }
+
+          Surface(
+            color = resolvedMushafPalette.paperColor,
+            tonalElevation = 1.dp,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("mushaf_bottom_5_bar")
+          ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+              HorizontalDivider(color = ChampagneGold.copy(alpha = 0.25f))
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                // 1. Previous Surah
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  modifier = Modifier
+                    .defaultMinSize(minWidth = 54.dp, minHeight = 48.dp)
+                    .clickable(enabled = prevSurah != null) {
+                      if (prevSurah != null) onOpenPage(prevSurah.startPage)
+                    }
+                    .testTag("reader_prev_surah_button")
+                ) {
+                  Text(
+                    text = ">",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (prevSurah != null) EmeraldDeep else Color.Gray
+                  )
+                  Text(
+                    text = if (isArabic) "السورة السابقة" else "Prev Surah",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (prevSurah != null) EmeraldDeep else Color.Gray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                  Text(
+                    text = prevSurah?.nameAr.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+
+                // 2. Play/Pause Recitation + Stop pill when playing
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                  Surface(
+                    onClick = {
+                      if (audioState.currentSurahNumber == surahNumber && audioState.isPlaying) {
+                        onTogglePlayPause()
+                      } else {
+                        onPlaySurah(surahNumber, highlightedAyah)
+                      }
+                    },
+                    shape = CircleShape,
+                    color = EmeraldDeep,
+                    modifier = Modifier
+                      .size(48.dp)
+                      .testTag("reader_play_toggle")
+                  ) {
+                    Box(contentAlignment = Alignment.Center) {
+                      Icon(
+                        imageVector = if (audioState.currentSurahNumber == surahNumber && audioState.isPlaying) {
+                          Icons.Filled.Pause
+                        } else Icons.Filled.PlayArrow,
+                        contentDescription = if (isArabic) "تشغيل التلاوة" else "Play Recitation",
+                        tint = WarmIvoryBackground
+                      )
+                    }
+                  }
+                  Text(
+                    text = if (isArabic) "تشغيل التلاوة" else "Listen",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EmeraldDeep,
+                    maxLines = 1
+                  )
+                  if (hasAudioSession) {
+                    Surface(
+                      onClick = onStopAudio,
+                      color = MaterialTheme.colorScheme.errorContainer,
+                      shape = RoundedCornerShape(10.dp),
+                      modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 28.dp)
+                        .padding(top = 2.dp)
+                        .testTag("reader_stop_audio_button")
+                    ) {
+                      Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                      ) {
+                        Icon(
+                          imageVector = Icons.Filled.Stop,
+                          contentDescription = "توقيف التسجيل",
+                          tint = MaterialTheme.colorScheme.onErrorContainer,
+                          modifier = Modifier.size(11.dp)
+                        )
+                        Text(
+                          text = if (isArabic) "توقيف التسجيل" else "Stop",
+                          style = MaterialTheme.typography.labelSmall,
+                          fontSize = 10.sp,
+                          color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                      }
+                    }
+                  }
+                }
+
+                // 3. Font Size Aa (opens Appearance & Font Sheet)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                  Surface(
+                    onClick = { showAppearanceSheet = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFEFECE4),
+                    border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                      .size(48.dp)
+                      .testTag("reader_appearance_chip")
+                  ) {
+                    Box(contentAlignment = Alignment.Center) {
+                      Text(
+                        text = "Aa",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldDeep
+                      )
+                    }
+                  }
+                  Text(
+                    text = if (isArabic) "حجم الخط" else "Font",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EmeraldDeep,
+                    maxLines = 1
+                  )
+                }
+
+                // 4. Add Bookmark
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                  Surface(
+                    onClick = {
+                      if (leadAyah != null) {
+                        onToggleBookmark(
+                          leadAyah.surahNumber,
+                          leadAyah.numberInSurah,
+                          surahName,
+                          leadAyah.textUthmani
+                        )
+                      }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFEFECE4),
+                    border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                      .size(48.dp)
+                      .testTag("reader_bookmark_page_button")
+                  ) {
+                    Box(contentAlignment = Alignment.Center) {
+                      Icon(
+                        imageVector = if (isPageBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                        contentDescription = if (isArabic) "إضافة إشارة" else "Bookmark",
+                        tint = if (isPageBookmarked) ChampagneGold else EmeraldDeep
+                      )
+                    }
+                  }
+                  Text(
+                    text = if (isArabic) "إضافة إشارة" else "Bookmark",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EmeraldDeep,
+                    maxLines = 1
+                  )
+                }
+
+                // 5. Next Surah
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  modifier = Modifier
+                    .defaultMinSize(minWidth = 54.dp, minHeight = 48.dp)
+                    .clickable(enabled = nextSurah != null) {
+                      if (nextSurah != null) onOpenPage(nextSurah.startPage)
+                    }
+                    .testTag("reader_next_surah_button")
+                ) {
+                  Text(
+                    text = "<",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (nextSurah != null) EmeraldDeep else Color.Gray
+                  )
+                  Text(
+                    text = if (isArabic) "السورة التالية" else "Next Surah",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (nextSurah != null) EmeraldDeep else Color.Gray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                  Text(
+                    text = nextSurah?.nameAr.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+              }
+            }
+          }
+        }
       } else {
       LazyColumn(
         state = listState,
@@ -1245,7 +1411,7 @@ fun SurahReaderScreen(
           item {
             Text(
               text = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
-              fontFamily = AmiriQuranFont,
+              fontFamily = KfgqpcUthmanicHafsFont,
               fontSize = (quranState.fontSizeSp + 2f).sp,
               color = MaterialTheme.colorScheme.primary,
               textAlign = TextAlign.Center,
@@ -1292,7 +1458,7 @@ fun SurahReaderScreen(
           ) {
             Column(modifier = Modifier.padding(16.dp)) {
               Text(
-                text = "$displayVerse ﴿${QuranIntegrityValidator.toArabicIndicDigits(ayah.numberInSurah)}﴾$sajdaMark",
+                text = "$displayVerse\u00A0\u06DD${QuranIntegrityValidator.toArabicIndicDigits(ayah.numberInSurah)}$sajdaMark",
                 fontFamily = quranState.mushafFontStyle.fontFamily,
                 fontSize = quranState.fontSizeSp.sp,
                 lineHeight = (quranState.fontSizeSp * quranState.mushafLineSpacing.multiplier).sp,
@@ -1464,8 +1630,8 @@ fun SurahReaderScreen(
                       Column(modifier = Modifier.weight(1f)) {
                         Text(
                           text = "${QuranIntegrityValidator.toArabicIndicDigits(surah.number)}. ${surah.nameAr}",
-                          fontFamily = AmiriQuranFont,
-                          fontSize = 18.sp,
+                          style = MaterialTheme.typography.titleMedium,
+                          fontSize = 17.sp,
                           fontWeight = FontWeight.Bold
                         )
                         Text(

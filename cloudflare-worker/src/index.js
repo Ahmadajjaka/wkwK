@@ -7,7 +7,14 @@ const MAX_TOTAL_CHARS = 8000;
 const UPSTREAM_TIMEOUT_MS = 90_000;
 
 const SAKINA_SYSTEM_PROMPT =
-  "أنت المساعد الإسلامي لتطبيق «سَكِينَة» (MAMO AI). أجب مباشرة باللغة العربية الواضحة وبإيجاز مفيد موثّق بالمصادر المعتبرة (القرآن الكريم برقم السورة والآية، والصحيحين وما صح من السنة، وأقوال أهل العلم المعتمدين)، وميّز بأمانة بين المتفق عليه والمختلف فيه، وتجنّب الحشو.";
+  "أنت المساعد الإسلامي لتطبيق «نور ورحمة» (MAMO AI). أجب مباشرة باللغة العربية الواضحة وبإيجاز مفيد موثّق بالمصادر المعتبرة (القرآن الكريم برقم السورة والآية، والصحيحين وما صح من السنة، وأقوال أهل العلم المعتمدين)، وميّز بأمانة بين المتفق عليه والمختلف فيه، وتجنّب الحشو.";
+
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Accept",
+  "Access-Control-Max-Age": "86400",
+};
 
 // In-isolate fixed-window map used as fallback when Cloudflare's native RATE_LIMITER binding is absent.
 const isolateRateStore = new Map();
@@ -19,6 +26,7 @@ function jsonResponse(body, status = 200, extraHeaders = {}) {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
+      ...CORS_HEADERS,
       ...extraHeaders,
     },
   });
@@ -184,6 +192,29 @@ export async function handleChatRequest(request, env, options = {}) {
   const nowMs = options.nowMs ?? Date.now();
   const rateStore = options.rateStore || isolateRateStore;
   const url = new URL(request.url);
+  const apiKey = typeof env?.NUMES_API_KEY === "string" ? env.NUMES_API_KEY.trim() : "";
+  const modelId = (env?.NUMES_MODEL || ENFORCED_MODEL).trim() || ENFORCED_MODEL;
+
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: CORS_HEADERS,
+    });
+  }
+
+  if ((url.pathname === "/health" || url.pathname === "/") && request.method === "GET") {
+    const configured = Boolean(apiKey);
+    return jsonResponse(
+      {
+        ok: configured,
+        service: "noor-ai-worker",
+        model: modelId,
+        configured,
+        timestamp: new Date(nowMs).toISOString(),
+      },
+      configured ? 200 : 503
+    );
+  }
 
   if (url.pathname !== "/chat") {
     return errorResponse("NOT_FOUND", "المسار غير موجود.", 404);
@@ -210,9 +241,8 @@ export async function handleChatRequest(request, env, options = {}) {
     );
   }
 
-  const apiKey = typeof env?.NUMES_API_KEY === "string" ? env.NUMES_API_KEY.trim() : "";
   if (!apiKey) {
-    return errorResponse("SERVICE_UNCONFIGURED", "الخدمة غير مهيأة حالياً على الخادم.", 503);
+    return errorResponse("SERVICE_UNCONFIGURED", "الخدمة غير مهيأة حالياً على الخادم (مفتاح NUMES_API_KEY غير مضبوط).", 503);
   }
 
   const bodyResult = await readLimitedJsonBody(request);
@@ -226,72 +256,129 @@ export async function handleChatRequest(request, env, options = {}) {
   }
 
   const upstreamUrl = (env?.NUMES_API_URL || DEFAULT_UPSTREAM_URL).trim();
-  const modelId = (env?.NUMES_MODEL || ENFORCED_MODEL).trim() || ENFORCED_MODEL;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  const callUpstream = async (messagesPayload, reasoningEffort = "low") => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+    try {
+      const upstreamRes = await fetchFn(upstreamUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: modelId,
+          max_tokens: 2048,
+          reasoning: { effort: reasoningEffort },
+          messages: messagesPayload,
+        }),
+        signal: controller.signal,
+      });
+
+      if (upstreamRes.status === 429) {
+        return {
+          error: errorResponse(
+            "UPSTREAM_RATE_LIMIT",
+            "الخادم مزدحم حالياً، يرجى إعادة المحاولة بعد قليل.",
+            429,
+            { "Retry-After": upstreamRes.headers.get("Retry-After") || "30" }
+          ),
+        };
+      }
+
+      if (!upstreamRes.ok) {
+        return {
+          error: errorResponse("UPSTREAM_ERROR", "تعذر إتمام الطلب عبر مزود الذكاء الاصطناعي.", 502),
+        };
+      }
+
+      let upstreamJson;
+      try {
+        upstreamJson = await upstreamRes.json();
+      } catch {
+        return {
+          error: errorResponse("INVALID_UPSTREAM_RESPONSE", "استجابة غير صالحة من مزود الذكاء الاصطناعي.", 502),
+        };
+      }
+
+      return { json: upstreamJson };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   try {
-    const upstreamRes = await fetchFn(upstreamUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: modelId,
-        max_tokens: 2048,
-        reasoning: { effort: "low" },
-        messages: [{ role: "system", content: SAKINA_SYSTEM_PROMPT }, ...validation.messages],
-      }),
-      signal: controller.signal,
-    });
+    const initialMessages = [{ role: "system", content: SAKINA_SYSTEM_PROMPT }, ...validation.messages];
+    const first = await callUpstream(initialMessages, "low");
+    if (first.error) return first.error;
 
-    if (upstreamRes.status === 429) {
-      return errorResponse(
-        "UPSTREAM_RATE_LIMIT",
-        "الخادم مزدحم حالياً، يرجى إعادة المحاولة بعد قليل.",
-        429,
-        { "Retry-After": upstreamRes.headers.get("Retry-After") || "30" }
+    const firstChoice = first.json?.choices?.[0];
+    const firstContent = firstChoice?.message?.content;
+    if (typeof firstContent === "string" && firstContent.trim()) {
+      return jsonResponse(
+        {
+          choices: [
+            {
+              finish_reason: firstChoice?.finish_reason || "stop",
+              message: {
+                role: "assistant",
+                content: firstContent.trim(),
+              },
+            },
+          ],
+        },
+        200
       );
     }
 
-    if (!upstreamRes.ok) {
-      return errorResponse("UPSTREAM_ERROR", "تعذر إتمام الطلب عبر مزود الذكاء الاصطناعي.", 502);
-    }
+    const finishReason = String(firstChoice?.finish_reason || "").toLowerCase();
+    const hasReasoning =
+      typeof firstChoice?.message?.reasoning === "string" && firstChoice.message.reasoning.trim().length > 0;
 
-    let upstreamJson;
-    try {
-      upstreamJson = await upstreamRes.json();
-    } catch {
-      return errorResponse("INVALID_UPSTREAM_RESPONSE", "استجابة غير صالحة من مزود الذكاء الاصطناعي.", 502);
-    }
-
-    const assistantContent = upstreamJson?.choices?.[0]?.message?.content;
-    if (typeof assistantContent !== "string" || !assistantContent.trim()) {
-      return errorResponse("EMPTY_ASSISTANT_REPLY", "لم يُرجع مزود الذكاء الاصطناعي رداً نصياً.", 502);
-    }
-
-    return jsonResponse(
-      {
-        choices: [
+    if (finishReason === "length" || hasReasoning) {
+      const lastIdx = validation.messages.length - 1;
+      const conciseMessages = validation.messages.map((m, idx) =>
+        idx === lastIdx
+          ? {
+              role: m.role,
+              content: `${m.content}\n(أجب مباشرة بالعربية بإيجاز شديد في بضعة أسطر مع ذكر المصدر دون إطالة)`.slice(
+                0,
+                MAX_MESSAGE_CHARS
+              ),
+            }
+          : m
+      );
+      const retry = await callUpstream(
+        [{ role: "system", content: SAKINA_SYSTEM_PROMPT }, ...conciseMessages],
+        "minimal"
+      );
+      if (retry.error) return retry.error;
+      const retryContent = retry.json?.choices?.[0]?.message?.content;
+      if (typeof retryContent === "string" && retryContent.trim()) {
+        return jsonResponse(
           {
-            message: {
-              role: "assistant",
-              content: assistantContent.trim(),
-            },
+            choices: [
+              {
+                finish_reason: retry.json?.choices?.[0]?.finish_reason || "stop",
+                message: {
+                  role: "assistant",
+                  content: retryContent.trim(),
+                },
+              },
+            ],
           },
-        ],
-      },
-      200
-    );
+          200
+        );
+      }
+    }
+
+    return errorResponse("EMPTY_ASSISTANT_REPLY", "لم يُرجع مزود الذكاء الاصطناعي رداً نصياً.", 502);
   } catch (err) {
     if (err && err.name === "AbortError") {
       return errorResponse("UPSTREAM_TIMEOUT", "انتهت مهلة انتظار استجابة الذكاء الاصطناعي.", 504);
     }
     return errorResponse("UPSTREAM_UNREACHABLE", "تعذر الاتصال بمزود الذكاء الاصطناعي.", 502);
-  } finally {
-    clearTimeout(timer);
   }
 }
 

@@ -8,6 +8,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
+val KfgqpcUthmanicHafsFont = FontFamily(
+  Font(R.font.kfgqpc_uthmanic_hafs, FontWeight.Normal),
+  Font(R.font.kfgqpc_uthmanic_hafs, FontWeight.Bold)
+)
+
 val AmiriQuranFont = FontFamily(
   Font(R.font.amiri, FontWeight.Normal),
   Font(R.font.amiri, FontWeight.Bold)
@@ -58,16 +63,17 @@ enum class MushafFontStyle(
   val labelEn: String,
   val fontFamily: FontFamily
 ) {
-  AMIRI_QURAN("AMIRI_QURAN", "الأميري العثماني", "Amiri Quran", AmiriQuranFont),
-  SCHEHERAZADE_MADINAH("SCHEHERAZADE_MADINAH", "شهرزاد (مصحف المدينة)", "Scheherazade Madinah", ScheherazadeQuranFont),
-  NOTO_NASKH("NOTO_NASKH", "النسخ العربي الأصيل", "Noto Naskh Arabic", NotoNaskhQuranFont),
-  LATEEF_SCRIPT("LATEEF_SCRIPT", "الخط اللطيف التراثي", "Lateef Script", LateefQuranFont),
-  TAJAWAL_MODERN("TAJAWAL_MODERN", "تجوّل الواضح", "Tajawal Clean", TajawalQuranFont),
-  CAIRO_READABLE("CAIRO_READABLE", "القاهرة العصري", "Cairo Arabic", CairoArabicUiFont);
+  KFGQPC_UTHMANIC_HAFS("KFGQPC_UTHMANIC_HAFS", "خط مصحف المدينة الأصلي (KFGQPC حفص)", "KFGQPC Uthmanic Script HAFS", KfgqpcUthmanicHafsFont),
+  AMIRI_QURAN("AMIRI_QURAN", "الأميري العثماني", "Amiri Quran", KfgqpcUthmanicHafsFont),
+  SCHEHERAZADE_MADINAH("SCHEHERAZADE_MADINAH", "خط مصحف المدينة العثماني", "Madinah Uthmani HAFS", KfgqpcUthmanicHafsFont),
+  NOTO_NASKH("NOTO_NASKH", "حفص بالرسم العثماني", "Uthmani Hafs Standard", KfgqpcUthmanicHafsFont),
+  LATEEF_SCRIPT("LATEEF_SCRIPT", "الرسم العثماني الواضح", "Uthmani Hafs Clear", KfgqpcUthmanicHafsFont),
+  TAJAWAL_MODERN("TAJAWAL_MODERN", "تجوّل الواضح", "Tajawal Clean", KfgqpcUthmanicHafsFont),
+  CAIRO_READABLE("CAIRO_READABLE", "القاهرة العصري", "Cairo Arabic", KfgqpcUthmanicHafsFont);
 
   companion object {
     fun fromId(id: String?): MushafFontStyle =
-      entries.firstOrNull { it.id == id } ?: AMIRI_QURAN
+      entries.firstOrNull { it.id == id } ?: KFGQPC_UTHMANIC_HAFS
   }
 }
 
@@ -75,7 +81,7 @@ fun buildMamoTypography(isArabic: Boolean): Typography {
   val uiFont = if (isArabic) CairoArabicUiFont else PlusJakartaLatinFont
   return Typography(
     displayLarge = TextStyle(
-      fontFamily = AmiriQuranFont,
+      fontFamily = uiFont,
       fontWeight = FontWeight.Bold,
       fontSize = 32.sp,
       lineHeight = 44.sp

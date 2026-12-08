@@ -1,12 +1,20 @@
 package com.example.util
 
 /**
- * Bilingual string lookup for Sakina ("سَكِينَة") designed by Ahmed Nawar Al-Mamo.
+ * Bilingual string lookup for Sakina ("سَكِينَة"), dedicated as Sadaqah Jariyah
+ * for the late Al-Hajjah Nafous Yousef Sheikho Al-Nabhan.
  */
 object AppStrings {
-  fun appBrand(isAr: Boolean) = if (isAr) "سَكِينَة" else "Sakina"
+  fun appBrand(isAr: Boolean) = if (isAr) "نور ورحمة" else "Noor Wa Rahma"
+  fun appTagline(isAr: Boolean) = if (isAr) "طريقك إلى الطمأنينة" else "Your Path to Serenity"
   fun managerCredit(isAr: Boolean) =
-    if (isAr) "تصميم: أحمد نوار المامو" else "Designed by Ahmed Nawar Al-Mamo"
+    if (isAr) SadaqahShareHelper.SHORT_CREDIT_AR else SadaqahShareHelper.SHORT_CREDIT_EN
+
+  fun deceasedDuaTitle(isAr: Boolean) =
+    if (isAr) "الدعاء للمرحومة" else "Prayers for the Deceased"
+
+  fun shareRewardTitle(isAr: Boolean) =
+    if (isAr) "شارك الأجر" else "Share Reward"
 
   fun navHome(isAr: Boolean) = if (isAr) "الرئيسية" else "Home"
   fun navQuran(isAr: Boolean) = if (isAr) "القرآن" else "Quran"

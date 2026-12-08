@@ -39,7 +39,7 @@ sealed class AiChatFailure(
   )
 
   data object NoInternet : AiChatFailure(
-    userMessageAr = "تعذر الاتصال بالإنترنت. يرجى التحقق من الشبكة ثم الضغط على إعادة المحاولة.\nجميع أقسام التطبيق الأخرى (المصحف الشريف، الأذان، الحديث، الأذكار، والقبلة) تعمل معك الآن بدون إنترنت.",
+    userMessageAr = "تعذر الاتصال بالخادم السحابي أو بالإنترنت (DNS/Network). تأكد من الشبكة، أو من نشر عامل Cloudflare وتوفر الوصول إلى نطاق workers.dev من شبكتك ثم اضغط إعادة المحاولة.\nجميع أقسام التطبيق الأخرى (المصحف الشريف، الأذان، الحديث، الأذكار، والقبلة) تعمل معك الآن بدون إنترنت.",
     isRetryable = true
   )
 
@@ -50,6 +50,21 @@ sealed class AiChatFailure(
 
   data object RateLimited : AiChatFailure(
     userMessageAr = "تم إرسال طلبات كثيرة خلال وقت قصير (429). يرجى الانتظار قليلاً ثم الضغط على إعادة المحاولة.",
+    isRetryable = true
+  )
+
+  data object ServiceUnconfigured : AiChatFailure(
+    userMessageAr = "الخادم السحابي متصل لكن مفتاح الذكاء الاصطناعي (NUMES_API_KEY) غير مهيأ على Cloudflare Worker. يرجى إضافته في GitHub Secrets وتشغيل النشر التلقائي (رمز 503).",
+    isRetryable = true
+  )
+
+  data class EndpointMismatch(val statusCode: Int) : AiChatFailure(
+    userMessageAr = "نسخة عامل Cloudflare المنشورة حالياً غير محدثة أو تطلب مصادقة قديمة (رمز $statusCode). يرجى تشغيل نشر Cloudflare عبر GitHub Actions ثم إعادة المحاولة.",
+    isRetryable = true
+  )
+
+  data class ConnectionDiagnostics(val reasonCode: String) : AiChatFailure(
+    userMessageAr = "تعذر إتمام الاتصال الآمن بالخادم السحابي ($reasonCode). تحقق من اتصال الشبكة أو حجب النطاق ثم اضغط إعادة المحاولة.",
     isRetryable = true
   )
 
@@ -67,6 +82,13 @@ sealed class AiChatFailure(
     userMessageAr = detailAr,
     isRetryable = true
   )
+}
+
+sealed class WorkerHealthStatus {
+  data class Healthy(val model: String) : WorkerHealthStatus()
+  data object MissingApiKey : WorkerHealthStatus()
+  data class OutdatedOrAuthRequired(val statusCode: Int) : WorkerHealthStatus()
+  data class Unreachable(val reasonCode: String) : WorkerHealthStatus()
 }
 
 private sealed class ParsedApiPayload {
@@ -147,20 +169,71 @@ class AIRepository(
 
     return withContext(ioDispatcher) {
       val firstAttempt = executeOnce(targetUrl = targetUrl, requestBody = requestBody)
-      if (firstAttempt is AttemptOutcome.NeedsConciseRetry) {
-        val concisePrompt = "$trimmed\n$CONCISE_RETRY_HINT".take(MAX_MESSAGE_CHARS)
-        val conciseRequest = buildRequest(concisePrompt, conversationHistory)
-        when (val secondAttempt = executeOnce(targetUrl = targetUrl, requestBody = conciseRequest)) {
-          is AttemptOutcome.Success -> Result.success(secondAttempt.reply)
-          is AttemptOutcome.NeedsConciseRetry -> Result.failure(AiChatFailure.InvalidResponse)
-          is AttemptOutcome.Failure -> Result.failure(secondAttempt.error)
+      when (firstAttempt) {
+        is AttemptOutcome.Success -> Result.success(firstAttempt.reply)
+        is AttemptOutcome.NeedsConciseRetry -> {
+          val concisePrompt = "$trimmed\n$CONCISE_RETRY_HINT".take(MAX_MESSAGE_CHARS)
+          val conciseRequest = buildRequest(concisePrompt, conversationHistory)
+          when (val secondAttempt = executeOnce(targetUrl = targetUrl, requestBody = conciseRequest)) {
+            is AttemptOutcome.Success -> Result.success(secondAttempt.reply)
+            is AttemptOutcome.NeedsConciseRetry -> Result.failure(AiChatFailure.InvalidResponse)
+            is AttemptOutcome.TransientDrop -> Result.failure(secondAttempt.error)
+            is AttemptOutcome.Failure -> Result.failure(secondAttempt.error)
+          }
         }
-      } else {
-        when (firstAttempt) {
-          is AttemptOutcome.Success -> Result.success(firstAttempt.reply)
-          is AttemptOutcome.Failure -> Result.failure(firstAttempt.error)
-          is AttemptOutcome.NeedsConciseRetry -> Result.failure(AiChatFailure.InvalidResponse)
+        is AttemptOutcome.TransientDrop -> {
+          when (val secondAttempt = executeOnce(targetUrl = targetUrl, requestBody = requestBody)) {
+            is AttemptOutcome.Success -> Result.success(secondAttempt.reply)
+            is AttemptOutcome.NeedsConciseRetry -> Result.failure(AiChatFailure.InvalidResponse)
+            is AttemptOutcome.TransientDrop -> Result.failure(secondAttempt.error)
+            is AttemptOutcome.Failure -> Result.failure(secondAttempt.error)
+          }
         }
+        is AttemptOutcome.Failure -> Result.failure(firstAttempt.error)
+      }
+    }
+  }
+
+  suspend fun checkServerHealth(): WorkerHealthStatus {
+    val targetUrl = endpointUrl.trim()
+    if (!isValidEndpoint(targetUrl)) {
+      return WorkerHealthStatus.Unreachable("INVALID_URL")
+    }
+    val healthUrl = deriveHealthUrl(targetUrl)
+    return withContext(ioDispatcher) {
+      try {
+        val response = api.checkHealth(url = healthUrl)
+        val rawBody = runCatching { response.body()?.string().orEmpty() }.getOrDefault("")
+        val rawErr = runCatching { response.errorBody()?.string().orEmpty() }.getOrDefault("")
+        val payloadText = rawBody.ifBlank { rawErr }.trim()
+        when (response.code()) {
+          in 200..299 -> {
+            val json = runCatching { JSONObject(payloadText) }.getOrNull()
+            val ok = json?.optBoolean("ok", true) ?: true
+            val configured = json?.optBoolean("configured", true) ?: true
+            val model = json?.optString("model").orEmpty().ifBlank { "deepseek/deepseek-v4.1-flash" }
+            if (ok && configured) {
+              WorkerHealthStatus.Healthy(model)
+            } else {
+              WorkerHealthStatus.MissingApiKey
+            }
+          }
+          503 -> WorkerHealthStatus.MissingApiKey
+          401, 403, 404, 405 -> WorkerHealthStatus.OutdatedOrAuthRequired(response.code())
+          else -> WorkerHealthStatus.Unreachable("HTTP_${response.code()}")
+        }
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: SocketTimeoutException) {
+        WorkerHealthStatus.Unreachable("TIMEOUT")
+      } catch (_: UnknownHostException) {
+        WorkerHealthStatus.Unreachable("DNS")
+      } catch (_: SSLException) {
+        WorkerHealthStatus.Unreachable("SSL")
+      } catch (_: IOException) {
+        WorkerHealthStatus.Unreachable("NETWORK")
+      } catch (_: Exception) {
+        WorkerHealthStatus.Unreachable("ERROR")
       }
     }
   }
@@ -168,6 +241,7 @@ class AIRepository(
   private sealed class AttemptOutcome {
     data class Success(val reply: String) : AttemptOutcome()
     data object NeedsConciseRetry : AttemptOutcome()
+    data class TransientDrop(val error: AiChatFailure) : AttemptOutcome()
     data class Failure(val error: AiChatFailure) : AttemptOutcome()
   }
 
@@ -181,7 +255,12 @@ class AIRepository(
 
       if (!response.isSuccessful) {
         val rawErr = runCatching { response.errorBody()?.string().orEmpty() }.getOrDefault("")
-        return AttemptOutcome.Failure(mapHttpError(response.code(), rawErr))
+        val mapped = mapHttpError(response.code(), rawErr)
+        return if (response.code() == 502 || response.code() == 504) {
+          AttemptOutcome.TransientDrop(mapped)
+        } else {
+          AttemptOutcome.Failure(mapped)
+        }
       }
 
       val rawBody = runCatching { response.body()?.string().orEmpty() }.getOrDefault("")
@@ -208,9 +287,9 @@ class AIRepository(
     } catch (_: NoRouteToHostException) {
       AttemptOutcome.Failure(AiChatFailure.NoInternet)
     } catch (_: SSLException) {
-      AttemptOutcome.Failure(AiChatFailure.NoInternet)
+      AttemptOutcome.Failure(AiChatFailure.ConnectionDiagnostics("SSL"))
     } catch (_: EOFException) {
-      AttemptOutcome.Failure(AiChatFailure.InvalidResponse)
+      AttemptOutcome.TransientDrop(AiChatFailure.InvalidResponse)
     } catch (_: IOException) {
       AttemptOutcome.Failure(AiChatFailure.NoInternet)
     } catch (_: Exception) {
@@ -314,6 +393,8 @@ class AIRepository(
 
     return when (code) {
       429 -> AiChatFailure.RateLimited
+      503 -> AiChatFailure.ServiceUnconfigured
+      401, 403, 404, 405 -> AiChatFailure.EndpointMismatch(code)
       400, 413, 415, 422 -> AiChatFailure.RequestRejected(
         safeServerMessage.ifBlank {
           "تعذر قبول الطلب (رمز $code). تأكد من أن النص مختصر وواضح ثم أعد المحاولة."
@@ -329,6 +410,15 @@ class AIRepository(
       url.startsWith("http://127.0.0.1") ||
       url.startsWith("http://localhost") ||
       url.startsWith("http://10.0.2.2")
+  }
+
+  private fun deriveHealthUrl(chatEndpointUrl: String): String {
+    val clean = chatEndpointUrl.trim().trimEnd('/')
+    return if (clean.endsWith("/chat")) {
+      clean.removeSuffix("/chat") + "/health"
+    } else {
+      "${extractBaseUrl(clean)}health"
+    }
   }
 
   companion object {

@@ -74,7 +74,7 @@ import com.example.data.model.AyahItem
 import com.example.data.model.BookmarkItem
 import com.example.data.model.SurahSummary
 import com.example.ui.components.CompactElectronicCounter3D
-import com.example.ui.theme.AmiriQuranFont
+import com.example.ui.theme.KfgqpcUthmanicHafsFont
 import com.example.ui.theme.MushafFontStyle
 import com.example.ui.theme.MushafInkColor
 import com.example.ui.theme.MushafLineSpacing
@@ -121,7 +121,7 @@ fun MushafPageView(
   onPlayAyah: (Int, Int) -> Unit,
   onToggleRepeatAyah: (Int) -> Unit,
   onOpenReciterPicker: (AyahItem) -> Unit = {},
-  mushafFontStyle: MushafFontStyle = MushafFontStyle.AMIRI_QURAN,
+  mushafFontStyle: MushafFontStyle = MushafFontStyle.KFGQPC_UTHMANIC_HAFS,
   mushafPaperTheme: MushafPaperTheme = MushafPaperTheme.FOLLOW_APP_THEME,
   mushafInkColor: MushafInkColor = MushafInkColor.AUTO,
   mushafLineSpacing: MushafLineSpacing = MushafLineSpacing.BALANCED,
@@ -261,8 +261,7 @@ fun MushafPageView(
         ) {
           Text(
             text = leadSurah?.nameAr ?: "سورة ${firstAyah?.surahNumber ?: 1}",
-            fontFamily = AmiriQuranFont,
-            fontSize = 16.sp,
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = primaryColor
           )
@@ -272,8 +271,7 @@ fun MushafPageView(
             } else {
               "Juz $juzNum • Hizb $hizbNum"
             },
-            fontFamily = AmiriQuranFont,
-            fontSize = 15.sp,
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.secondary
           )
         }
@@ -295,12 +293,12 @@ fun MushafPageView(
             )
             if (segSurahNum != 1 && segSurahNum != 9) {
               Text(
-                text = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
-                fontFamily = quranFontFamily,
-                fontSize = (fontSizeSp + 1f).sp,
+                text = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+                fontFamily = KfgqpcUthmanicHafsFont,
+                fontSize = (fontSizeSp + 2f).sp,
                 color = primaryColor,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
               )
             }
           }
@@ -326,8 +324,8 @@ fun MushafPageView(
                   numberInSurah = ayah.numberInSurah,
                   rawUthmaniText = ayah.textUthmani
                 )
-                val marker = " ﴿${QuranIntegrityValidator.toArabicIndicDigits(ayah.numberInSurah)}﴾"
-                val sajdaMark = if (ayah.sajdaType > 0) " ۩" else ""
+                val marker = "\u00A0\u06DD${QuranIntegrityValidator.toArabicIndicDigits(ayah.numberInSurah)}"
+                val sajdaMark = if (ayah.sajdaType > 0) " \u06E9" else ""
                 val isLit = (activeAudioAyah == ayah.numberInSurah) ||
                   (selectedAyah?.globalNumber == ayah.globalNumber)
 
@@ -483,12 +481,11 @@ fun MushafPageView(
           ) {
             Text(
               text = if (isArabic) {
-                "﴿ ${QuranIntegrityValidator.toArabicIndicDigits(pageNumber)} ﴾"
+                "ص ${QuranIntegrityValidator.toArabicIndicDigits(pageNumber)}"
               } else {
                 "Page $pageNumber / 604"
               },
-              fontFamily = AmiriQuranFont,
-              fontSize = 17.sp,
+              style = MaterialTheme.typography.labelLarge,
               fontWeight = FontWeight.Bold,
               color = primaryColor,
               modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -588,8 +585,7 @@ private fun MosqueSurahPlaque(
       }
       Text(
         text = "۞ $surahNameAr ۞",
-        fontFamily = AmiriQuranFont,
-        fontSize = 23.sp,
+        style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
         color = primaryColor
       )

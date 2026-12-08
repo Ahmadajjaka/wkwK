@@ -368,7 +368,7 @@ fun SettingsScreen(
           verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
           Text(
-            text = if (isArabic) "التذكيرات الدينية بدون إنترنت (أحمد نوار المامو)" else "Offline Spiritual Reminders",
+            text = if (isArabic) "التذكيرات الدينية بدون إنترنت (صدقة جارية)" else "Offline Spiritual Reminders",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary

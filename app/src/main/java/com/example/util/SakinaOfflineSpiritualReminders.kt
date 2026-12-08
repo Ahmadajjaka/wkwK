@@ -94,7 +94,7 @@ object SakinaOfflineSpiritualReminders {
   private const val WORK_NAME_SALAWAT_PERIODIC = "sakina_salawat_periodic_work"
   private const val WORK_NAME_BLESSED_DAYS_PERIODIC = "sakina_blessed_days_daily_work"
 
-  private const val AUTHOR_ATTRIBUTION = "أحمد نوار المامو"
+  private const val AUTHOR_ATTRIBUTION = "صدقة جارية عن الحجة نفّوس يوسف شيخو النبهان"
 
   fun ensureChannels(context: Context) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -105,7 +105,7 @@ object SakinaOfflineSpiritualReminders {
         "تذكيرات سَكِينَة اليومية والمناسبات المباركة",
         NotificationManager.IMPORTANCE_HIGH
       ).apply {
-        description = "أذكار الصباح والمساء، الصلاة على النبي ﷺ، آية الكرسي، سورة الملك والكهف والأيام المباركة من أحمد نوار المامو"
+        description = "أذكار الصباح والمساء، الصلاة على النبي ﷺ، آية الكرسي، سورة الملك والكهف والأيام المباركة — صدقة جارية عن روح الحجة نفّوس يوسف شيخو النبهان"
         setSound(soundUri, PlatformAudioAttributes.Builder().setUsage(PlatformAudioAttributes.USAGE_NOTIFICATION).build())
         enableVibration(true)
         lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC

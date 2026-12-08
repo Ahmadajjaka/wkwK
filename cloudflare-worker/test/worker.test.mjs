@@ -133,3 +133,69 @@ test("returns 503 when NUMES_API_KEY secret is not configured", async () => {
 
   assert.equal(res.status, 503);
 });
+
+test("GET /health reports readiness without leaking secrets", async () => {
+  const readyRes = await handleChatRequest(
+    makeRequest("", {}, "GET", "https://bajaj.ghifaramamo.workers.dev/health"),
+    { NUMES_API_KEY: "secret_numes_test_token" },
+    { rateStore: new Map(), nowMs: 1_700_000_000_000 }
+  );
+  assert.equal(readyRes.status, 200);
+  const readyBody = await readyRes.json();
+  assert.equal(readyBody.ok, true);
+  assert.equal(readyBody.configured, true);
+  assert.equal(readyBody.model, "deepseek/deepseek-v4.1-flash");
+  assert.equal(JSON.stringify(readyBody).includes("secret_numes_test_token"), false);
+
+  const missingKeyRes = await handleChatRequest(
+    makeRequest("", {}, "GET", "https://bajaj.ghifaramamo.workers.dev/health"),
+    {},
+    { rateStore: new Map() }
+  );
+  assert.equal(missingKeyRes.status, 503);
+  const missingBody = await missingKeyRes.json();
+  assert.equal(missingBody.ok, false);
+  assert.equal(missingBody.configured, false);
+});
+
+test("OPTIONS preflight returns 204 with CORS headers", async () => {
+  const res = await handleChatRequest(
+    makeRequest("", {}, "OPTIONS", "https://bajaj.ghifaramamo.workers.dev/chat"),
+    { NUMES_API_KEY: "secret_numes_test_token" },
+    { rateStore: new Map() }
+  );
+  assert.equal(res.status, 204);
+  assert.equal(res.headers.get("Access-Control-Allow-Origin"), "*");
+});
+
+test("server-side concise retry recovers automatically when reasoning exhausts length", async () => {
+  let callCount = 0;
+  const mockFetch = async () => {
+    callCount += 1;
+    if (callCount === 1) {
+      return new Response(
+        JSON.stringify({
+          choices: [{ finish_reason: "length", message: { content: null, reasoning: "Thinking..." } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        choices: [{ finish_reason: "stop", message: { role: "assistant", content: "آية الكرسي أعظم آية في القرآن." } }],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+
+  const res = await handleChatRequest(
+    makeRequest({ messages: [{ role: "user", content: "ما فضل آية الكرسي؟" }] }),
+    { NUMES_API_KEY: "secret_numes_test_token" },
+    { fetchFn: mockFetch, rateStore: new Map() }
+  );
+
+  assert.equal(res.status, 200);
+  assert.equal(callCount, 2);
+  const body = await res.json();
+  assert.equal(body.choices[0].message.content, "آية الكرسي أعظم آية في القرآن.");
+});

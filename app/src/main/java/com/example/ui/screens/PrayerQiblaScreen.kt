@@ -8,8 +8,12 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,18 +23,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -41,6 +58,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,16 +68,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.R
 import com.example.data.model.AdhanSoundOption
 import com.example.data.repository.PrayerRepository
 import com.example.ui.components.InlineVoiceMicButton
@@ -67,6 +93,7 @@ import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.ChampagneGoldBright
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.WarmIvoryBackground
 import com.example.ui.viewmodel.CityPreset
 import com.example.ui.viewmodel.PrayerQiblaUiState
 import com.example.util.AdhanAudioPlayer
@@ -77,7 +104,9 @@ private data class PrayerRowSpec(
   val key: String?,
   val label: String,
   val time: String,
-  val isNext: Boolean
+  val isNext: Boolean,
+  val badgeColor: Color,
+  val icon: ImageVector
 )
 
 @Composable
@@ -102,11 +131,13 @@ fun PrayerQiblaScreen(
   onTestPrayerNotification: () -> Unit = {},
   onRescheduleWorkManagerAlerts: () -> Unit = {},
   onVoiceMicClick: () -> Unit = {},
-  isVoiceListeningHere: Boolean = false
+  isVoiceListeningHere: Boolean = false,
+  onOpenSettings: () -> Unit = {}
 ) {
   val context = LocalContext.current
   var cityMenuOpen by remember { mutableStateOf(false) }
   var methodMenuOpen by remember { mutableStateOf(false) }
+  var asrMenuOpen by remember { mutableStateOf(false) }
 
   val locationLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -131,234 +162,422 @@ fun PrayerQiblaScreen(
   }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(16.dp),
-    verticalArrangement = Arrangement.spacedBy(14.dp)
+    modifier = Modifier
+      .fillMaxSize()
+      .background(MaterialTheme.colorScheme.background),
+    contentPadding = PaddingValues(bottom = 84.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp)
   ) {
+    // 1. Reference Image 4 Header Banner + Overlapping White City/GPS Search Bar
     item {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = if (isArabic) "مواقيت الصلاة والقبلة" else "Prayer Times & Qibla",
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.primary
-          )
-          Text(
-            text = state.prayerTimes?.hijriDateAr ?: "",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.secondary
-          )
-        }
-        InlineVoiceMicButton(
-          tagSuffix = "prayer",
-          isListeningHere = isVoiceListeningHere,
-          onClick = onVoiceMicClick,
-          contentDescriptionText = if (isArabic) "أمر صوتي لمواقيت الصلاة" else "Prayer Voice Command"
-        )
-      }
-    }
-
-    // Location & Method Controls
-    item {
-      Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Row(
+      Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp))
+            .background(
+              Brush.verticalGradient(
+                listOf(Color(0xFF05241A), EmeraldDeep, Color(0xFF0B4432))
+              )
+            )
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+          Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalAlignment = Alignment.CenterHorizontally
           ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-              Icon(Icons.Filled.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-              Spacer(modifier = Modifier.width(6.dp))
-              Column {
-                Text(state.cityLabel, style = MaterialTheme.typography.titleMedium)
-                val tzText = MamoTimeZoneHelper.formatUtcOffsetLabel(state.timeZoneId, isArabic)
-                val clockSuffix = if (state.cityCurrentClockText.isNotBlank()) " • ${state.cityCurrentClockText}" else ""
-                Text(
-                  text = "$tzText$clockSuffix",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.secondary,
-                  modifier = Modifier.testTag("prayer_city_clock_label")
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.size(48.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Settings,
+                  contentDescription = if (isArabic) "الإعدادات" else "Settings",
+                  tint = WarmIvoryBackground.copy(alpha = 0.85f)
                 )
               }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              Button(
-                onClick = {
-                  val hasLoc = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
-                    PackageManager.PERMISSION_GRANTED
-                  if (hasLoc) {
-                    onRequestGpsLocation()
-                  } else {
-                    locationLauncher.launch(
-                      arrayOf(
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION
-                      )
-                    )
-                  }
-                },
-                modifier = Modifier.testTag("prayer_gps_button")
-              ) {
-                Icon(Icons.Filled.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("GPS")
+              Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                  imageVector = Icons.Filled.Mosque,
+                  contentDescription = null,
+                  tint = ChampagneGoldBright,
+                  modifier = Modifier.size(24.dp)
+                )
+                Text(
+                  text = if (isArabic) "نور ورحمة" else "Noor Wa Rahma",
+                  style = MaterialTheme.typography.titleLarge,
+                  fontWeight = FontWeight.Bold,
+                  color = ChampagneGoldBright
+                )
+                Text(
+                  text = if (isArabic) "معاً إلى طاعة الله" else "Together towards obedience",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = WarmIvoryBackground.copy(alpha = 0.85f)
+                )
               }
-              Box {
-                OutlinedButton(
-                  onClick = { cityMenuOpen = true },
-                  modifier = Modifier.testTag("prayer_city_picker_button")
-                ) {
-                  Text(if (isArabic) "مدينة" else "City")
-                }
-                DropdownMenu(expanded = cityMenuOpen, onDismissRequest = { cityMenuOpen = false }) {
-                  cityPresets.forEach { preset ->
-                    DropdownMenuItem(
-                      text = { Text("${preset.nameAr} (${preset.nameEn})") },
-                      onClick = {
-                        cityMenuOpen = false
-                        onSelectCity(preset)
-                      }
-                    )
-                  }
-                }
-              }
+              InlineVoiceMicButton(
+                tagSuffix = "prayer",
+                isListeningHere = isVoiceListeningHere,
+                onClick = onVoiceMicClick,
+                contentDescriptionText = if (isArabic) "أمر صوتي لمواقيت الصلاة" else "Prayer Voice Command"
+              )
             }
-          }
 
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-              selected = state.cityLabel.contains("حلب") && state.timeZoneId == MamoTimeZoneHelper.SYRIA_TIMEZONE_ID,
-              onClick = onSelectSyriaAleppoPreset,
-              label = { Text(if (isArabic) "حلب - سوريا (UTC+3)" else "Aleppo, Syria") },
-              modifier = Modifier.testTag("syria_aleppo_quick_button")
-            )
-            FilterChip(
-              selected = state.cityLabel.contains("دمشق") && state.timeZoneId == MamoTimeZoneHelper.SYRIA_TIMEZONE_ID,
-              onClick = onSelectSyriaPreset,
-              label = { Text(if (isArabic) "دمشق - سوريا (UTC+3)" else "Damascus, Syria") },
-              modifier = Modifier.testTag("syria_damascus_quick_button")
-            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Text("۞", color = ChampagneGold, fontSize = 14.sp)
+              Text(
+                text = if (isArabic) "مواقيت الصلاة" else "Prayer Times",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = WarmIvoryBackground
+              )
+              Text("۞", color = ChampagneGold, fontSize = 14.sp)
+            }
+            if (!state.prayerTimes?.hijriDateAr.isNullOrBlank()) {
+              Text(
+                text = state.prayerTimes?.hijriDateAr.orEmpty(),
+                style = MaterialTheme.typography.labelMedium,
+                color = ChampagneGoldBright
+              )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
           }
+        }
 
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-              selected = state.use12HourTime,
-              onClick = { onToggle12HourFormat(true) },
-              label = { Text(if (isArabic) "توقيت 12 ساعة (ص/م)" else "12-Hour (AM/PM)") },
-              modifier = Modifier.testTag("prayer_12h_format_chip")
-            )
-            FilterChip(
-              selected = !state.use12HourTime,
-              onClick = { onToggle12HourFormat(false) },
-              label = { Text(if (isArabic) "توقيت 24 ساعة" else "24-Hour") },
-              modifier = Modifier.testTag("prayer_24h_format_chip")
-            )
-          }
-
-          if (!state.locationStatusMessage.isNullOrBlank()) {
-            Text(
-              text = state.locationStatusMessage,
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.primary
-            )
-          }
-
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        // Overlapping City & GPS Search Pill matching Reference Image 4
+        Card(
+          shape = RoundedCornerShape(20.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.35f)),
+          elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .offset(y = (-8).dp)
+        ) {
+          Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
           ) {
-            Text(
-              text = PrayerRepository.calculationMethodName(state.calculationMethod),
-              style = MaterialTheme.typography.bodyMedium,
-              modifier = Modifier.weight(1f)
-            )
-            Box {
-              OutlinedButton(onClick = { methodMenuOpen = true }) {
-                Text(if (isArabic) "طريقة الحساب" else "Method")
-              }
-              DropdownMenu(expanded = methodMenuOpen, onDismissRequest = { methodMenuOpen = false }) {
-                PrayerRepository.CALCULATION_METHODS.forEach { (id, label) ->
-                  DropdownMenuItem(
-                    text = { Text(label) },
-                    onClick = {
-                      methodMenuOpen = false
-                      onSelectMethod(id)
-                    }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+              ) {
+                Icon(Icons.Filled.LocationOn, contentDescription = null, tint = EmeraldDeep)
+                Spacer(modifier = Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { cityMenuOpen = true }
+                  ) {
+                    Text(
+                      text = state.cityLabel,
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.Bold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                      imageVector = Icons.Filled.KeyboardArrowDown,
+                      contentDescription = null,
+                      modifier = Modifier.size(18.dp),
+                      tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                  }
+                  val tzText = MamoTimeZoneHelper.formatUtcOffsetLabel(state.timeZoneId, isArabic)
+                  val clockSuffix = if (state.cityCurrentClockText.isNotBlank()) " • ${state.cityCurrentClockText}" else ""
+                  Text(
+                    text = "$tzText$clockSuffix",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.testTag("prayer_city_clock_label")
                   )
                 }
               }
-            }
-          }
 
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-              selected = state.asrSchool == 0,
-              onClick = { onSelectAsrSchool(0) },
-              label = { Text(if (isArabic) "العصر: الجمهور" else "Asr: Standard") }
-            )
-            FilterChip(
-              selected = state.asrSchool == 1,
-              onClick = { onSelectAsrSchool(1) },
-              label = { Text(if (isArabic) "العصر: الحنفي" else "Asr: Hanafi") }
-            )
+              Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box {
+                  OutlinedButton(
+                    onClick = { cityMenuOpen = true },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("prayer_city_picker_button")
+                  ) {
+                    Text(if (isArabic) "مدينة" else "City")
+                  }
+                  DropdownMenu(expanded = cityMenuOpen, onDismissRequest = { cityMenuOpen = false }) {
+                    cityPresets.forEach { preset ->
+                      DropdownMenuItem(
+                        text = { Text("${preset.nameAr} (${preset.nameEn})") },
+                        onClick = {
+                          cityMenuOpen = false
+                          onSelectCity(preset)
+                        }
+                      )
+                    }
+                  }
+                }
+                Button(
+                  onClick = {
+                    val hasLoc = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                      PackageManager.PERMISSION_GRANTED
+                    if (hasLoc) {
+                      onRequestGpsLocation()
+                    } else {
+                      locationLauncher.launch(
+                        arrayOf(
+                          Manifest.permission.ACCESS_FINE_LOCATION,
+                          Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                      )
+                    }
+                  },
+                  colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep),
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                  modifier = Modifier.testTag("prayer_gps_button")
+                ) {
+                  Icon(Icons.Filled.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text("GPS")
+                }
+              }
+            }
+
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+              FilterChip(
+                selected = state.cityLabel.contains("حلب") && state.timeZoneId == MamoTimeZoneHelper.SYRIA_TIMEZONE_ID,
+                onClick = onSelectSyriaAleppoPreset,
+                label = { Text(if (isArabic) "حلب - سوريا" else "Aleppo", maxLines = 1) },
+                modifier = Modifier.testTag("syria_aleppo_quick_button")
+              )
+              FilterChip(
+                selected = state.cityLabel.contains("دمشق") && state.timeZoneId == MamoTimeZoneHelper.SYRIA_TIMEZONE_ID,
+                onClick = onSelectSyriaPreset,
+                label = { Text(if (isArabic) "دمشق - سوريا" else "Damascus", maxLines = 1) },
+                modifier = Modifier.testTag("syria_damascus_quick_button")
+              )
+              FilterChip(
+                selected = state.use12HourTime,
+                onClick = { onToggle12HourFormat(true) },
+                label = { Text(if (isArabic) "12س" else "12h", maxLines = 1) },
+                modifier = Modifier.testTag("prayer_12h_format_chip")
+              )
+              FilterChip(
+                selected = !state.use12HourTime,
+                onClick = { onToggle12HourFormat(false) },
+                label = { Text(if (isArabic) "24س" else "24h", maxLines = 1) },
+                modifier = Modifier.testTag("prayer_24h_format_chip")
+              )
+            }
+
+            if (!state.locationStatusMessage.isNullOrBlank()) {
+              Text(
+                text = state.locationStatusMessage,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+              )
+            }
           }
         }
       }
     }
 
-    // 6 Prayer Times Grid with independent per-prayer notification toggle
+    // 2. Reference Image 4 Sunlit Sunset Mosque Hero Countdown Card
+    item {
+      Card(
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.45f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 14.dp)
+          .height(124.dp)
+          .testTag("prayer_next_hero_card")
+      ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+          Image(
+            painter = painterResource(id = R.drawable.img_masjid_maghrib_sunset),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+          )
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .background(
+                Brush.horizontalGradient(
+                  colors = listOf(
+                    Color(0xFFF6EFDF).copy(alpha = 0.94f),
+                    Color(0xFFF6EFDF).copy(alpha = 0.84f),
+                    Color(0xFFF6EFDF).copy(alpha = 0.22f)
+                  )
+                )
+              )
+          )
+          Row(
+            modifier = Modifier
+              .fillMaxSize()
+              .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+              Surface(
+                shape = RoundedCornerShape(50),
+                color = EmeraldDeep
+              ) {
+                Text(
+                  text = if (isArabic) "الصلاة القادمة" else "Next Prayer",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = ChampagneGoldBright,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                )
+              }
+              Text(
+                text = state.nextPrayerNameAr.ifBlank { if (isArabic) "المغرب" else "Maghrib" },
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = EmeraldDeep
+              )
+              Text(
+                text = if (isArabic) "يبقى على الأذان" else "Time remaining",
+                style = MaterialTheme.typography.labelSmall,
+                color = EmeraldDeep.copy(alpha = 0.78f)
+              )
+              Text(
+                text = state.countdownText.ifBlank { "00 : 00 : 00" },
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = EmeraldDeep
+              )
+            }
+
+            Surface(
+              shape = CircleShape,
+              color = Color(0xFFD4AF37).copy(alpha = 0.90f),
+              border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.75f)),
+              modifier = Modifier.size(52.dp)
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Filled.Mosque,
+                  contentDescription = null,
+                  tint = Color.White,
+                  modifier = Modifier.size(28.dp)
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 3. Reference Image 4: 6 Prayer Rows with Time-of-Day Circular Icons & Alert Toggles
     item {
       val day = state.prayerTimes
       if (day != null) {
         val entries = listOf(
-          PrayerRowSpec("fajr", if (isArabic) "الفجر" else "Fajr", day.fajr, state.nextPrayerNameAr == "الفجر"),
-          PrayerRowSpec(null, if (isArabic) "الشروق" else "Sunrise", day.sunrise, state.nextPrayerNameAr == "الشروق"),
-          PrayerRowSpec("dhuhr", if (isArabic) "الظهر" else "Dhuhr", day.dhuhr, state.nextPrayerNameAr == "الظهر"),
-          PrayerRowSpec("asr", if (isArabic) "العصر" else "Asr", day.asr, state.nextPrayerNameAr == "العصر"),
-          PrayerRowSpec("maghrib", if (isArabic) "المغرب" else "Maghrib", day.maghrib, state.nextPrayerNameAr == "المغرب"),
-          PrayerRowSpec("isha", if (isArabic) "العشاء" else "Isha", day.isha, state.nextPrayerNameAr == "العشاء")
+          PrayerRowSpec("fajr", if (isArabic) "الفجر" else "Fajr", day.fajr, state.nextPrayerNameAr == "الفجر", Color(0xFF4CA6D8), Icons.Filled.WbTwilight),
+          PrayerRowSpec(null, if (isArabic) "الشروق" else "Sunrise", day.sunrise, state.nextPrayerNameAr == "الشروق", Color(0xFFE3B130), Icons.Filled.WbSunny),
+          PrayerRowSpec("dhuhr", if (isArabic) "الظهر" else "Dhuhr", day.dhuhr, state.nextPrayerNameAr == "الظهر", Color(0xFF1E8457), Icons.Filled.WbSunny),
+          PrayerRowSpec("asr", if (isArabic) "العصر" else "Asr", day.asr, state.nextPrayerNameAr == "العصر", Color(0xFFD99A2B), Icons.Filled.WbTwilight),
+          PrayerRowSpec("maghrib", if (isArabic) "المغرب" else "Maghrib", day.maghrib, state.nextPrayerNameAr == "المغرب", Color(0xFFD65E2A), Icons.Filled.NightsStay),
+          PrayerRowSpec("isha", if (isArabic) "العشاء" else "Isha", day.isha, state.nextPrayerNameAr == "العشاء", Color(0xFF0A3D3E), Icons.Filled.Bedtime)
         )
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+          modifier = Modifier.padding(horizontal = 14.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
           entries.forEach { row ->
             Card(
+              shape = RoundedCornerShape(18.dp),
               colors = CardDefaults.cardColors(
-                containerColor = if (row.isNext) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                containerColor = if (row.isNext) Color(0xFFEBF5EE) else MaterialTheme.colorScheme.surface
+              ),
+              border = BorderStroke(
+                width = if (row.isNext) 1.5.dp else 1.dp,
+                color = if (row.isNext) EmeraldPrimary else ChampagneGold.copy(alpha = 0.25f)
               ),
               modifier = Modifier.fillMaxWidth()
             ) {
               Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
               ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(row.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                  val isQueuedInWorkManager = row.key != null && row.key in state.scheduledPrayerKeys
-                  if (row.isNext) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.weight(1f)
+                ) {
+                  Surface(
+                    shape = CircleShape,
+                    color = row.badgeColor,
+                    modifier = Modifier.size(40.dp)
+                  ) {
+                    Box(contentAlignment = Alignment.Center) {
+                      Icon(
+                        imageVector = row.icon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(21.dp)
+                      )
+                    }
+                  }
+                  Spacer(modifier = Modifier.width(12.dp))
+                  Column {
                     Text(
-                      text = if (isArabic) "المتبقي: ${state.countdownText}" else "In ${state.countdownText}",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.secondary
+                      text = row.label,
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.Bold,
+                      color = EmeraldDeep
                     )
-                  } else if (isQueuedInWorkManager) {
-                    Text(
-                      text = if (isArabic) "تنبيه WorkManager مجدول ✓" else "WorkManager Alert Queued ✓",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.primary
-                    )
+                    val isQueuedInWorkManager = row.key != null && row.key in state.scheduledPrayerKeys
+                    if (row.isNext) {
+                      Text(
+                        text = if (isArabic) "المتبقي: ${state.countdownText}" else "In ${state.countdownText}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                      )
+                    } else if (isQueuedInWorkManager) {
+                      Text(
+                        text = if (isArabic) "تنبيه الأذان مجدول ✓" else "Adhan Alert Queued ✓",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                      )
+                    }
                   }
                 }
+
                 Row(verticalAlignment = Alignment.CenterVertically) {
                   Text(
                     text = MamoTimeZoneHelper.formatDisplayTime(row.time, use12Hour = state.use12HourTime, isArabic = isArabic),
                     style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.primary
+                    fontWeight = FontWeight.Bold,
+                    color = EmeraldDeep
                   )
                   if (row.key != null) {
                     val isPrayerEnabled = state.adhanEnabled && row.key in state.enabledPrayerKeys
@@ -372,7 +591,7 @@ fun PrayerQiblaScreen(
                         } else Icons.Filled.NotificationsOff,
                         contentDescription = row.label,
                         tint = if (isPrayerEnabled) {
-                          MaterialTheme.colorScheme.secondary
+                          ChampagneGold
                         } else MaterialTheme.colorScheme.onSurfaceVariant
                       )
                     }
@@ -385,16 +604,161 @@ fun PrayerQiblaScreen(
             Text(
               text = if (isArabic) "تم الحساب فلكياً محلياً دون إنترنت" else "Calculated offline astronomically",
               style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 4.dp)
             )
           }
         }
       }
     }
 
-    // Adhan Sound, Pre-Prayer Reminder & Master Notification Settings
+    // 4. Reference Image 4: Dual Bottom Selector Cards (طريقة الحساب + المذهب الفقهي للعصر)
     item {
-      Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        // Calculation Method Card
+        Box(modifier = Modifier.weight(1f)) {
+          Card(
+            onClick = { methodMenuOpen = true },
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Surface(
+                shape = CircleShape,
+                color = EmeraldDeep,
+                modifier = Modifier.size(34.dp)
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Filled.Settings,
+                    contentDescription = null,
+                    tint = ChampagneGoldBright,
+                    modifier = Modifier.size(18.dp)
+                  )
+                }
+              }
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = if (isArabic) "طريقة الحساب" else "Method",
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.Bold,
+                  color = EmeraldDeep
+                )
+                Text(
+                  text = PrayerRepository.calculationMethodName(state.calculationMethod),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+            }
+          }
+          DropdownMenu(expanded = methodMenuOpen, onDismissRequest = { methodMenuOpen = false }) {
+            PrayerRepository.CALCULATION_METHODS.forEach { (id, label) ->
+              DropdownMenuItem(
+                text = { Text(label) },
+                onClick = {
+                  methodMenuOpen = false
+                  onSelectMethod(id)
+                }
+              )
+            }
+          }
+        }
+
+        // Asr Madhhab Card
+        Box(modifier = Modifier.weight(1f)) {
+          Card(
+            onClick = { asrMenuOpen = true },
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Surface(
+                shape = CircleShape,
+                color = Color(0xFFE7F2EB),
+                modifier = Modifier.size(34.dp)
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Filled.MenuBook,
+                    contentDescription = null,
+                    tint = EmeraldDeep,
+                    modifier = Modifier.size(18.dp)
+                  )
+                }
+              }
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = if (isArabic) "المذهب الفقهي للعصر" else "Asr School",
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.Bold,
+                  color = EmeraldDeep
+                )
+                Text(
+                  text = if (state.asrSchool == 1) {
+                    if (isArabic) "الحنفي" else "Hanafi"
+                  } else {
+                    if (isArabic) "الجمهور (الشافعي)" else "Standard"
+                  },
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+            }
+          }
+          DropdownMenu(expanded = asrMenuOpen, onDismissRequest = { asrMenuOpen = false }) {
+            DropdownMenuItem(
+              text = { Text(if (isArabic) "الجمهور (الشافعي والمالكي والحنبلي)" else "Standard") },
+              onClick = {
+                asrMenuOpen = false
+                onSelectAsrSchool(0)
+              }
+            )
+            DropdownMenuItem(
+              text = { Text(if (isArabic) "الحنفي" else "Hanafi") },
+              onClick = {
+                asrMenuOpen = false
+                onSelectAsrSchool(1)
+              }
+            )
+          }
+        }
+      }
+    }
+
+    // 5. Adhan Sound, Pre-Prayer Reminder & Master Notification Settings (Preserved Full Logic)
+    item {
+      Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.25f)),
+        modifier = Modifier.padding(horizontal = 14.dp)
+      ) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -405,10 +769,10 @@ fun PrayerQiblaScreen(
               Icon(Icons.Filled.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
               Spacer(modifier = Modifier.width(10.dp))
               Column {
-                Text(if (isArabic) "تنبيهات الأذان" else "Adhan Alerts", style = MaterialTheme.typography.titleMedium)
+                Text(if (isArabic) "تنبيهات الأذان" else "Adhan Alerts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
                   text = if (isArabic) "جدولة إشعارات الصلوات الخمس والتنبيه المسبق" else "Daily prayer & pre-prayer reminders",
-                  style = MaterialTheme.typography.bodyMedium,
+                  style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
               }
@@ -563,9 +927,14 @@ fun PrayerQiblaScreen(
       }
     }
 
-    // WorkManager Location-Based Status, Reschedule & Quick Test Card
+    // 6. WorkManager Location-Based Status, Reschedule & Quick Test Card
     item {
-      Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+      Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.25f)),
+        modifier = Modifier.padding(horizontal = 14.dp)
+      ) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text(
             text = if (isArabic) {
@@ -626,6 +995,7 @@ fun PrayerQiblaScreen(
                 onTestPrayerNotification()
               }
             },
+            colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep),
             modifier = Modifier
               .fillMaxWidth()
               .testTag("test_prayer_notification_button")
@@ -684,11 +1054,16 @@ fun PrayerQiblaScreen(
       }
     }
 
-    // Live Qibla Compass
+    // 7. Live Qibla Compass
     item {
       val needleRotation = (state.qiblaBearingDegrees.toFloat() - state.deviceAzimuthDegrees + 360f) % 360f
       val isAligned = needleRotation < 8f || needleRotation > 352f
-      Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+      Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.25f)),
+        modifier = Modifier.padding(horizontal = 14.dp)
+      ) {
         Column(
           modifier = Modifier.fillMaxWidth().padding(20.dp),
           horizontalAlignment = Alignment.CenterHorizontally
@@ -696,6 +1071,7 @@ fun PrayerQiblaScreen(
           Text(
             text = if (isArabic) "بوصلة اتجاه القبلة الحية" else "Live Qibla Compass",
             style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
           )
           Spacer(modifier = Modifier.height(4.dp))
@@ -710,7 +1086,7 @@ fun PrayerQiblaScreen(
           )
           Spacer(modifier = Modifier.height(16.dp))
           Box(
-            modifier = Modifier.size(220.dp),
+            modifier = Modifier.size(210.dp),
             contentAlignment = Alignment.Center
           ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -733,7 +1109,6 @@ fun PrayerQiblaScreen(
           }
         }
       }
-      Spacer(modifier = Modifier.height(76.dp))
     }
   }
 }

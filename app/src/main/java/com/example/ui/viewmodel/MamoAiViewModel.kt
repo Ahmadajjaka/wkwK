@@ -9,12 +9,20 @@ import com.example.data.local.MamoDatabase
 import com.example.data.remote.AiMessagePayload
 import com.example.data.repository.AIRepository
 import com.example.data.repository.AiChatFailure
+import com.example.data.repository.WorkerHealthStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.UUID
+
+sealed class ServerHealthBannerState {
+  data object Idle : ServerHealthBannerState()
+  data object Checking : ServerHealthBannerState()
+  data class Online(val model: String) : ServerHealthBannerState()
+  data class Warning(val messageAr: String) : ServerHealthBannerState()
+}
 
 data class AiChatMessage(
   val id: String = UUID.randomUUID().toString(),
@@ -28,7 +36,8 @@ data class AiChatMessage(
 data class MamoAiUiState(
   val messages: List<AiChatMessage> = listOf(defaultGreetingMessage()),
   val isStreaming: Boolean = false,
-  val errorMessage: String? = null
+  val errorMessage: String? = null,
+  val serverHealth: ServerHealthBannerState = ServerHealthBannerState.Idle
 ) {
   val isLoading: Boolean get() = isStreaming
 }
@@ -36,7 +45,7 @@ data class MamoAiUiState(
 private fun defaultGreetingMessage(): AiChatMessage = AiChatMessage(
   id = "greeting_default",
   isFromUser = false,
-  text = "السلام عليكم ورحمة الله وبركاته.\nأنا MAMO AI (عبر Numes AI والخادم السحابي الآمن)، مساعدك الإسلامي الموثوق. أسألُ الله لك التوفيق، تفضل بطرح سؤالك في التفسير أو الفقه أو السيرة أو العقيدة وسأجيبك بذكر المصادر الموثوقة والتمييز بين المتفق عليه والمختلف فيه."
+  text = "السلام عليكم ورحمة الله وبركاته.\nأنا MAMO AI في تطبيق «نور ورحمة»، مساعدك الإسلامي الموثوق. أسألُ الله لك التوفيق، تفضل بطرح سؤالك في التفسير أو الفقه أو السيرة أو العقيدة وسأجيبك بذكر المصادر الموثوقة والتمييز بين المتفق عليه والمختلف فيه."
 )
 
 class MamoAiViewModel(
@@ -62,6 +71,26 @@ class MamoAiViewModel(
         }
         _uiState.value = _uiState.value.copy(messages = listOf(defaultGreetingMessage()) + restored)
       }
+    }
+  }
+
+  fun checkServerHealth() {
+    if (_uiState.value.serverHealth is ServerHealthBannerState.Checking) return
+    _uiState.value = _uiState.value.copy(serverHealth = ServerHealthBannerState.Checking)
+    viewModelScope.launch {
+      val mapped = when (val status = aiRepo.checkServerHealth()) {
+        is WorkerHealthStatus.Healthy -> ServerHealthBannerState.Online(status.model)
+        is WorkerHealthStatus.MissingApiKey -> ServerHealthBannerState.Warning(
+          "الخادم متصل لكن مفتاح NUMES_API_KEY غير مضاف على Cloudflare"
+        )
+        is WorkerHealthStatus.OutdatedOrAuthRequired -> ServerHealthBannerState.Warning(
+          "عامل Cloudflare المنشور قديم (رمز ${status.statusCode})؛ شغّل النشر في GitHub Actions"
+        )
+        is WorkerHealthStatus.Unreachable -> ServerHealthBannerState.Warning(
+          "تعذر الوصول إلى خادم Cloudflare (${status.reasonCode})؛ تحقق من الشبكة أو حجب workers.dev"
+        )
+      }
+      _uiState.value = _uiState.value.copy(serverHealth = mapped)
     }
   }
 

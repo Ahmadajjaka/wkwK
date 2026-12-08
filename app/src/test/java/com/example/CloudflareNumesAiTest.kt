@@ -392,7 +392,7 @@ class CloudflareNumesAiTest {
     }
 
     val appName = context.getString(R.string.app_name)
-    assertEquals("سكينة", appName)
+    assertEquals("نور ورحمة", appName)
     assertNotNull(BuildConfig.APPLICATION_ID)
     assertEquals("com.aistudio.mamoislam.k7m2nq", BuildConfig.APPLICATION_ID)
   }
@@ -580,6 +580,108 @@ class CloudflareNumesAiTest {
       val last = vm.uiState.value.messages.last()
       assertFalse(last.isError)
       assertEquals("يعمل الذكاء الاصطناعي في وضع الضيف بنجاح.", last.text)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun `10_server health check, 503 missing key, 401 mismatch, transient EOF retry, and health UI work cleanly`() = runTest {
+    val testDispatcher = StandardTestDispatcher(testScheduler)
+    Dispatchers.setMain(testDispatcher)
+    try {
+      // 1. Transient EOFException recovers automatically on retry
+      val eofCalls = AtomicInteger(0)
+      val eofClient = directClient { chain ->
+        if (eofCalls.incrementAndGet() == 1) {
+          throw java.io.EOFException("Unexpected end of stream")
+        }
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body("""{"choices":[{"message":{"role":"assistant","content":"تمت استعادة الاتصال تلقائياً."}}]}""".toResponseBody("application/json".toMediaType()))
+          .build()
+      }
+      val eofRepo = AIRepository.fromOkHttp(okHttpClient = eofClient, ioDispatcher = testDispatcher)
+      val eofRes = eofRepo.sendMessage("السلام عليكم")
+      assertTrue(eofRes.isSuccess)
+      assertEquals(2, eofCalls.get())
+
+      // 2. 503 -> ServiceUnconfigured & 401 -> EndpointMismatch
+      val unconfiguredRepo = AIRepository.fromOkHttp(
+        okHttpClient = directClient { chain ->
+          Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(503)
+            .message("Service Unavailable")
+            .body("""{"error":{"code":"SERVICE_UNCONFIGURED"}}""".toResponseBody("application/json".toMediaType()))
+            .build()
+        },
+        ioDispatcher = testDispatcher
+      )
+      assertTrue(unconfiguredRepo.sendMessage("سؤال").exceptionOrNull() is AiChatFailure.ServiceUnconfigured)
+      assertTrue(unconfiguredRepo.checkServerHealth() is com.example.data.repository.WorkerHealthStatus.MissingApiKey)
+
+      val outdatedRepo = AIRepository.fromOkHttp(
+        okHttpClient = directClient { chain ->
+          Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(401)
+            .message("Unauthorized")
+            .body("""{"error":"Authentication required"}""".toResponseBody("application/json".toMediaType()))
+            .build()
+        },
+        ioDispatcher = testDispatcher
+      )
+      assertTrue(outdatedRepo.sendMessage("سؤال").exceptionOrNull() is AiChatFailure.EndpointMismatch)
+      assertTrue(outdatedRepo.checkServerHealth() is com.example.data.repository.WorkerHealthStatus.OutdatedOrAuthRequired)
+
+      // 3. Healthy /health + MamoAiScreen UI check button
+      var capturedHealthUrl = ""
+      val healthyClient = directClient { chain ->
+        capturedHealthUrl = chain.request().url.toString()
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body("""{"ok":true,"configured":true,"model":"deepseek/deepseek-v4.1-flash"}""".toResponseBody("application/json".toMediaType()))
+          .build()
+      }
+      val healthyRepo = AIRepository.fromOkHttp(
+        okHttpClient = healthyClient,
+        endpointUrl = "https://bajaj.ghifaramamo.workers.dev/chat",
+        chatDao = db.aiChatDao(),
+        ioDispatcher = testDispatcher
+      )
+      val vm = MamoAiViewModel(aiRepo = healthyRepo)
+      advanceUntilIdle()
+
+      composeRule.setContent {
+        val liveState by vm.uiState.collectAsState()
+        MamoIslamTheme {
+          MamoAiScreen(
+            isArabic = true,
+            state = liveState,
+            onSendQuestion = { vm.sendQuestion(it) },
+            onRetryQuestion = { vm.retryMessage(it) },
+            onCheckServerHealth = { vm.checkServerHealth() }
+          )
+        }
+      }
+      composeRule.waitForIdle()
+      composeRule.onNodeWithTag("mamo_ai_health_check_button").assertIsDisplayed().performClick()
+      advanceUntilIdle()
+      composeRule.waitForIdle()
+
+      assertEquals("https://bajaj.ghifaramamo.workers.dev/health", capturedHealthUrl)
+      composeRule.onNodeWithTag("mamo_ai_health_status_badge").assertIsDisplayed()
+      assertTrue(vm.uiState.value.serverHealth is com.example.ui.viewmodel.ServerHealthBannerState.Online)
     } finally {
       Dispatchers.resetMain()
     }

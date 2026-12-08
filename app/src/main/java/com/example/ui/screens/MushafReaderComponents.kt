@@ -64,7 +64,7 @@ import com.example.data.model.HizbIndexEntry
 import com.example.data.model.JuzIndexEntry
 import com.example.data.model.TafsirEdition
 import com.example.data.model.TranslationLanguage
-import com.example.ui.theme.AmiriQuranFont
+import com.example.ui.theme.KfgqpcUthmanicHafsFont
 import com.example.ui.theme.MamoThemeExtras
 import com.example.ui.viewmodel.QuranUiState
 import com.example.util.QuranIntegrityValidator
@@ -118,9 +118,9 @@ fun AyahCommentaryBottomSheet(
           }
           Text(
             text = ayah.textUthmani,
-            fontFamily = AmiriQuranFont,
+            fontFamily = KfgqpcUthmanicHafsFont,
             fontSize = 22.sp,
-            lineHeight = 38.sp,
+            lineHeight = 40.sp,
             color = MaterialTheme.colorScheme.onPrimaryContainer
           )
         }

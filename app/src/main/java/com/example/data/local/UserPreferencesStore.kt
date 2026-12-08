@@ -79,7 +79,7 @@ data class LocalAppSettings(
   val quranCounterTarget: Int = 7,
   val highVolumeBoostEnabled: Boolean = true,
   val audioBoostGainMb: Int = 1500,
-  val mushafFontStyleId: String = "AMIRI_QURAN",
+  val mushafFontStyleId: String = "KFGQPC_UTHMANIC_HAFS",
   val mushafPaperThemeId: String = "FOLLOW_APP_THEME",
   val mushafInkColorId: String = "AUTO",
   val mushafLineSpacingId: String = "BALANCED",

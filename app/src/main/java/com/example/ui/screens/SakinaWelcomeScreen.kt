@@ -1,8 +1,17 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -10,8 +19,10 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,47 +37,67 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.VolunteerActivism
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.SplashQuranAudioController
 import com.example.ui.theme.AmiriQuranFont
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.ChampagneGoldBright
 import com.example.ui.theme.EmeraldDeep
-import com.example.ui.theme.EmeraldPrimary
-import com.example.ui.theme.SakinaCrescentLanternArtwork
-import com.example.ui.theme.SakinaMosqueSkylineSilhouette
-import com.example.ui.theme.SakinaOctagonMedallion
+import com.example.ui.theme.KfgqpcUthmanicHafsFont
 import com.example.ui.theme.WarmIvoryBackground
-import com.example.ui.theme.sakinaCornerArabesqueBorder
+import com.example.util.SadaqahShareHelper
 import com.example.util.SakinaDailyDesignerMessages
 import com.example.util.SakinaDesignerMessage
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 /**
- * Daily Sakina ("سَكِينَة") Welcome Greeting Screen modeled directly after the reference mockup:
- * - Warm ivory parchment with delicate corner gold/emerald geometric filigree
- * - Crescent & hanging golden lantern arch at top
- * - "أهلاً بك في سَكِينَة" masthead + ornamented gold star divider
- * - Daily rotating motivational message from designer Ahmed Nawar Al-Mamo ("أحمد نوار المامو")
- * - Deep forest emerald gold-trimmed "ابدأ يومك" CTA button
- * - Soft sage mosque silhouette & designer signature at the bottom
+ * Photorealistic Dark-Emerald & Gold Mihrab Arch Splash Screen matching Reference Image 2 ("نور وَرَحْمَة"),
+ * displaying Sadaqah Jariyah dedication for the late Al-Hajjah Nafous Yousef Sheikho Al-Nabhan,
+ * Surah Ya-Sin (36:12) in authentic KFGQPC Uthmanic HAFS script recited by Sheikh Yasser Al-Dosari,
+ * and automatic entrance upon completion alongside manual Skip & direct Dua/Share actions.
  */
 @Composable
 fun SakinaWelcomeScreen(
@@ -74,265 +105,590 @@ fun SakinaWelcomeScreen(
   designerMessage: SakinaDesignerMessage = SakinaDailyDesignerMessages.forDate(
     SakinaDailyDesignerMessages.currentDateKey()
   ),
+  soundEnabled: Boolean = true,
+  autoAdvance: Boolean = true,
+  onToggleSound: ((Boolean) -> Unit)? = null,
   onToggleLanguage: () -> Unit = {},
+  onOpenDeceasedDua: () -> Unit = {},
+  onShareReward: (() -> Unit)? = null,
   onStartDay: () -> Unit
 ) {
+  val context = LocalContext.current
+  val audioController = remember(context.applicationContext) {
+    SplashQuranAudioController(context.applicationContext)
+  }
+  val audioState by audioController.state.collectAsStateWithLifecycle()
+  var localSoundOn by remember(soundEnabled) { mutableStateOf(soundEnabled) }
+  var minHoldElapsed by remember { mutableStateOf(false) }
+  var hasNavigated by remember { mutableStateOf(false) }
+  var showContent by remember { mutableStateOf(false) }
+
+  val triggerExit: () -> Unit = {
+    if (!hasNavigated) {
+      hasNavigated = true
+      audioController.release()
+      onStartDay()
+    }
+  }
+
+  DisposableEffect(audioController) {
+    audioController.startIfNeeded(soundEnabled = localSoundOn)
+    onDispose { audioController.release() }
+  }
+
+  LaunchedEffect(Unit) {
+    showContent = true
+    delay(3_200L)
+    minHoldElapsed = true
+  }
+
+  // Fallback timeout in case device is offline and audio is not yet cached locally
+  LaunchedEffect(autoAdvance) {
+    if (autoAdvance && !SplashQuranAudioController.isRobolectricEnvironment()) {
+      delay(12_000L)
+      triggerExit()
+    }
+  }
+
+  // Auto-advance smoothly as soon as Yasser Al-Dosari finishes reciting Surah Ya-Sin (36:12)
+  LaunchedEffect(autoAdvance, minHoldElapsed, audioState.isFinishedOrSkipped) {
+    if (autoAdvance &&
+      !SplashQuranAudioController.isRobolectricEnvironment() &&
+      minHoldElapsed &&
+      audioState.isFinishedOrSkipped
+    ) {
+      delay(400L)
+      triggerExit()
+    }
+  }
+
   val interactionSource = remember { MutableInteractionSource() }
   val isPressed by interactionSource.collectIsPressedAsState()
   val btnScale by animateFloatAsState(
     targetValue = if (isPressed) 0.96f else 1f,
     animationSpec = spring(),
-    label = "sakinaStartDayScale"
+    label = "noorSplashSkipScale"
   )
+
+  val infiniteTransition = rememberInfiniteTransition(label = "noorSplashLoader")
+  val spinnerAngle by infiniteTransition.animateFloat(
+    initialValue = 0f,
+    targetValue = 360f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(1_600, easing = LinearEasing),
+      repeatMode = RepeatMode.Restart
+    ),
+    label = "spinnerRotation"
+  )
+
+  val splashGoldLight = Color(0xFFF2D479)
+  val splashGoldMid = Color(0xFFD5A848)
+  val splashEmeraldDark = Color(0xFF042218)
+  val splashEmeraldBottom = Color(0xFF02140E)
 
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .background(WarmIvoryBackground)
-      .sakinaCornerArabesqueBorder(
-        goldColor = ChampagneGold,
-        emeraldColor = EmeraldPrimary
+      .background(
+        Brush.verticalGradient(
+          colors = listOf(splashEmeraldDark, Color(0xFF062C20), splashEmeraldBottom)
+        )
       )
       .statusBarsPadding()
       .navigationBarsPadding()
       .testTag("sakina_welcome_screen")
   ) {
-    // Misty sage mosque domes skyline pinned to bottom
-    SakinaMosqueSkylineSilhouette(
-      modifier = Modifier
-        .fillMaxWidth()
-        .height(175.dp)
-        .align(Alignment.BottomCenter)
-        .padding(bottom = 52.dp),
-      domeColor = EmeraldPrimary.copy(alpha = 0.22f),
-      mistColor = WarmIvoryBackground
-    )
+    // Authentic Golden Geometric Arabesque Mihrab Arch Frame (Reference Image 2)
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val w = size.width
+      val h = size.height
+      val marginX = w * 0.085f
+      val archLeft = marginX
+      val archRight = w - marginX
+      val archTop = h * 0.075f
+      val archSpringY = h * 0.27f
+      val archBottom = h * 0.895f
 
-    // Subtle language switch in corner
-    IconButton(
-      onClick = onToggleLanguage,
-      modifier = Modifier
-        .align(Alignment.TopEnd)
-        .padding(12.dp)
-        .size(48.dp)
-        .testTag("sakina_welcome_language_toggle")
-    ) {
-      Icon(
-        imageVector = Icons.Filled.Language,
-        contentDescription = if (isArabic) "تغيير اللغة" else "Switch Language",
-        tint = EmeraldPrimary
-      )
-    }
-
-    Column(
-      modifier = Modifier
-        .fillMaxSize()
-        .widthIn(max = 540.dp)
-        .align(Alignment.Center)
-        .verticalScroll(rememberScrollState())
-        .padding(horizontal = 24.dp, vertical = 14.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.SpaceBetween
-    ) {
-      Spacer(modifier = Modifier.height(6.dp))
-
-      // Top Islamic Crescent + Hanging Lantern Arch + Title + Daily Designer Message + CTA
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        SakinaCrescentLanternArtwork(
-          modifier = Modifier.size(width = 188.dp, height = 142.dp),
-          emeraldColor = EmeraldPrimary,
-          emeraldDeepColor = EmeraldDeep,
-          goldColor = ChampagneGold,
-          goldLightColor = ChampagneGoldBright
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-          text = if (isArabic) "أهلاً بك في" else "Welcome to",
-          fontFamily = AmiriQuranFont,
-          fontSize = 30.sp,
-          fontWeight = FontWeight.Medium,
-          color = EmeraldPrimary,
-          textAlign = TextAlign.Center
-        )
-
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.Center
-        ) {
-          Text(
-            text = "✦",
-            color = ChampagneGold,
-            fontSize = 18.sp,
-            modifier = Modifier.padding(horizontal = 10.dp)
-          )
-          Text(
-            text = if (isArabic) "سَكِينَة" else "SAKINA",
-            fontFamily = AmiriQuranFont,
-            fontSize = 48.sp,
-            fontWeight = FontWeight.Bold,
-            color = EmeraldPrimary,
-            modifier = Modifier.testTag("sakina_welcome_brand_title")
-          )
-          Text(
-            text = "✦",
-            color = ChampagneGold,
-            fontSize = 18.sp,
-            modifier = Modifier.padding(horizontal = 10.dp)
-          )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Gold divider with octagonal Rub el Hizb center star
-        Row(
-          modifier = Modifier.fillMaxWidth(0.76f),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.Center
-        ) {
-          HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            thickness = 1.dp,
-            color = ChampagneGold.copy(alpha = 0.7f)
-          )
-          SakinaOctagonMedallion(
-            text = "✦",
-            size = 28.dp,
-            fillColor = EmeraldPrimary,
-            borderColor = ChampagneGold,
-            textColor = ChampagneGoldBright,
-            modifier = Modifier.padding(horizontal = 10.dp)
-          )
-          HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            thickness = 1.dp,
-            color = ChampagneGold.copy(alpha = 0.7f)
-          )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Daily Advice Badge (#X / 10,000)
-        Surface(
-          shape = RoundedCornerShape(50),
-          color = EmeraldPrimary.copy(alpha = 0.10f),
-          border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.65f)),
-          modifier = Modifier
-            .semantics(mergeDescendants = true) {}
-            .testTag("sakina_welcome_message_counter_badge")
-        ) {
-          val categorySuffix = if (isArabic && designerMessage.categoryAr.isNotBlank()) {
-            " • ${designerMessage.categoryAr}"
-          } else if (!isArabic && designerMessage.categoryEn.isNotBlank()) {
-            " • ${designerMessage.categoryEn}"
-          } else ""
-          Text(
-            text = if (isArabic) {
-              "نصيحة يومية #${designerMessage.displayNumber} من 10,000$categorySuffix"
-            } else {
-              "Daily Advice #${designerMessage.displayNumber} of 10,000$categorySuffix"
-            },
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = EmeraldPrimary,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-          )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Daily message from Designer Ahmed Nawar Al-Mamo
-        Text(
-          text = if (isArabic) designerMessage.messageAr else designerMessage.messageEn,
-          fontFamily = if (isArabic) AmiriQuranFont else MaterialTheme.typography.bodyLarge.fontFamily,
-          fontSize = if (isArabic) 21.sp else 17.sp,
-          lineHeight = if (isArabic) 33.sp else 26.sp,
-          color = Color(0xFF1F2B24),
-          textAlign = TextAlign.Center,
-          modifier = Modifier
-            .padding(horizontal = 8.dp)
-            .testTag("sakina_welcome_daily_message")
-        )
-
-        Spacer(modifier = Modifier.height(22.dp))
-
-        // Gold-rimmed Forest Emerald Pill CTA: "ابدأ يومك"
-        Surface(
-          shape = RoundedCornerShape(50),
-          color = EmeraldPrimary,
-          border = BorderStroke(1.6.dp, ChampagneGold),
-          shadowElevation = 6.dp,
-          modifier = Modifier
-            .scale(btnScale)
-            .widthIn(min = 210.dp)
-            .clickable(
-              interactionSource = interactionSource,
-              indication = null,
-              onClick = onStartDay
+      // Subtle corner octagonal star geometric accents along perimeter
+      val starGold = splashGoldMid.copy(alpha = 0.22f)
+      val cols = 6
+      val rows = 10
+      val cellW = w / cols
+      val cellH = h / rows
+      for (r in 0..rows) {
+        for (c in 0..cols) {
+          val cx = c * cellW
+          val cy = r * cellH
+          if (cx < archLeft + 18f || cx > archRight - 18f || cy < archTop + 24f || cy > archBottom - 16f) {
+            val rad = min(cellW, cellH) * 0.34f
+            rotate(degrees = 45f, pivot = Offset(cx, cy)) {
+              drawRect(
+                color = starGold,
+                topLeft = Offset(cx - rad, cy - rad),
+                size = Size(rad * 2f, rad * 2f),
+                style = Stroke(width = 1.1.dp.toPx())
+              )
+            }
+            drawRect(
+              color = starGold,
+              topLeft = Offset(cx - rad, cy - rad),
+              size = Size(rad * 2f, rad * 2f),
+              style = Stroke(width = 1.1.dp.toPx())
             )
-            .testTag("sakina_start_day_button")
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 28.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-          ) {
-            Text("✦", color = ChampagneGoldBright, fontSize = 14.sp)
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-              text = if (isArabic) "ابدأ يومك" else "Begin Your Day",
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
-              color = WarmIvoryBackground,
-              fontSize = 19.sp
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Text("✦", color = ChampagneGoldBright, fontSize = 14.sp)
           }
         }
       }
 
-      // Bottom Designer Signature
+      // Inner dark emerald vignette inside Mihrab arch
+      fun buildMihrabPath(inset: Float): Path {
+        val l = archLeft + inset
+        val r = archRight - inset
+        val t = archTop + inset
+        val b = archBottom - inset
+        val midX = w * 0.5f
+        val sy = archSpringY + inset * 0.35f
+        val shoulder = (r - l) * 0.14f
+        return Path().apply {
+          moveTo(midX, t)
+          cubicTo(midX + shoulder, t + (sy - t) * 0.42f, r, sy - 42f, r, sy)
+          lineTo(r, b - 24f)
+          quadraticTo(r, b, r - 24f, b)
+          lineTo(l + 24f, b)
+          quadraticTo(l, b, l, b - 24f)
+          lineTo(l, sy)
+          cubicTo(l, sy - 42f, midX - shoulder, t + (sy - t) * 0.42f, midX, t)
+          close()
+        }
+      }
+
+      val outerArch = buildMihrabPath(0f)
+      val innerArch = buildMihrabPath(7.dp.toPx())
+
+      drawPath(
+        path = outerArch,
+        brush = Brush.verticalGradient(
+          colors = listOf(
+            Color(0xFF062C1E).copy(alpha = 0.86f),
+            Color(0xFF042016).copy(alpha = 0.94f),
+            Color(0xFF02140E).copy(alpha = 0.97f)
+          )
+        )
+      )
+      drawPath(
+        path = outerArch,
+        color = splashGoldLight.copy(alpha = 0.88f),
+        style = Stroke(width = 1.8.dp.toPx())
+      )
+      drawPath(
+        path = innerArch,
+        color = splashGoldMid.copy(alpha = 0.42f),
+        style = Stroke(width = 1.dp.toPx())
+      )
+    }
+
+    // Main Centered Mihrab Arch Content (Matching Reference Image 2)
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .widthIn(max = 520.dp)
+        .align(Alignment.Center)
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = 36.dp, vertical = 56.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.SpaceBetween
+    ) {
+      Spacer(modifier = Modifier.height(10.dp))
+
+      AnimatedVisibility(
+        visible = showContent,
+        enter = fadeIn(tween(600))
+      ) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          // Luminous Golden Mosque-Dome + Open Quran + Crescent Emblem
+          NoorGoldMosqueBookEmblem(
+            modifier = Modifier.size(134.dp),
+            goldLight = splashGoldLight,
+            goldMid = splashGoldMid
+          )
+
+          Spacer(modifier = Modifier.height(8.dp))
+
+          // Embossed Gold Title: نور وَرَحْمَة
+          Text(
+            text = if (isArabic) "نور وَرَحْمَة" else "Noor Wa Rahma",
+            fontFamily = AmiriQuranFont,
+            fontSize = 42.sp,
+            fontWeight = FontWeight.Bold,
+            color = splashGoldLight,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("sakina_welcome_brand_title")
+          )
+
+          Spacer(modifier = Modifier.height(6.dp))
+
+          // Ornamental Geometric Star Divider (─ ۞ ─)
+          Row(
+            modifier = Modifier.fillMaxWidth(0.72f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+          ) {
+            HorizontalDivider(
+              modifier = Modifier.weight(1f),
+              thickness = 1.dp,
+              color = splashGoldMid.copy(alpha = 0.72f)
+            )
+            Text(
+              text = "۞",
+              color = splashGoldLight,
+              fontSize = 20.sp,
+              modifier = Modifier.padding(horizontal = 10.dp)
+            )
+            HorizontalDivider(
+              modifier = Modifier.weight(1f),
+              thickness = 1.dp,
+              color = splashGoldMid.copy(alpha = 0.72f)
+            )
+          }
+
+          Spacer(modifier = Modifier.height(14.dp))
+
+          // Memorial Dedication (Exact phrasing from Reference Image 2)
+          Text(
+            text = if (isArabic) SadaqahShareHelper.SPLASH_DEDICATION_TITLE_AR else SadaqahShareHelper.SPLASH_DEDICATION_TITLE_EN,
+            style = MaterialTheme.typography.titleMedium,
+            fontSize = if (isArabic) 19.sp else 16.sp,
+            color = WarmIvoryBackground,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("sakina_welcome_deceased_dedication")
+          )
+
+          Spacer(modifier = Modifier.height(4.dp))
+
+          Text(
+            text = if (isArabic) SadaqahShareHelper.SPLASH_DEDICATION_NAME_AR else SadaqahShareHelper.DECEASED_FULL_NAME_EN,
+            style = MaterialTheme.typography.headlineSmall,
+            fontSize = if (isArabic) 22.sp else 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFFFFFDF7),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("sakina_welcome_designer_credit")
+          )
+
+          Spacer(modifier = Modifier.height(8.dp))
+
+          Text(
+            text = if (isArabic) SadaqahShareHelper.SPLASH_DEDICATION_DUA_AR else SadaqahShareHelper.SPLASH_DEDICATION_DUA_EN,
+            style = MaterialTheme.typography.bodyLarge,
+            fontSize = if (isArabic) 17.sp else 14.sp,
+            color = WarmIvoryBackground.copy(alpha = 0.88f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("sakina_welcome_dedication_dua")
+          )
+
+          Spacer(modifier = Modifier.height(16.dp))
+
+          // Surah Ya-Sin (36:12) Plaque in Authentic KFGQPC Uthmanic Script HAFS + Yasser Al-Dosari status
+          Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFF041D14).copy(alpha = 0.85f),
+            border = BorderStroke(1.dp, splashGoldMid.copy(alpha = 0.65f)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("sakina_welcome_yasin_verse_card")
+          ) {
+            Column(
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Text(
+                text = SadaqahShareHelper.SPLASH_YASIN_VERSE_AR,
+                fontFamily = KfgqpcUthmanicHafsFont,
+                fontSize = 21.sp,
+                lineHeight = 38.sp,
+                color = WarmIvoryBackground,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("sakina_welcome_yasin_text")
+              )
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.GraphicEq,
+                  contentDescription = null,
+                  tint = splashGoldLight,
+                  modifier = Modifier.size(16.dp)
+                )
+                Text(
+                  text = if (isArabic) {
+                    "${SadaqahShareHelper.SPLASH_YASIN_REF_AR} • ${audioState.activeReciterNameAr}"
+                  } else {
+                    "Ya-Sin 36:12 • ${audioState.activeReciterNameEn}"
+                  },
+                  style = MaterialTheme.typography.labelMedium,
+                  color = splashGoldLight,
+                  textAlign = TextAlign.Center,
+                  modifier = Modifier.testTag("sakina_welcome_reciter_label")
+                )
+              }
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // Golden Dot Loader (Reference Image 2 bottom center) + Direct Dua/Share Links
       Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(top = 24.dp, bottom = 6.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth()
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(0.55f),
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            thickness = 0.9.dp,
-            color = ChampagneGold.copy(alpha = 0.6f)
-          )
-          Box(
-            modifier = Modifier
-              .padding(horizontal = 8.dp)
-              .size(10.dp)
-              .background(EmeraldPrimary, CircleShape)
-          )
-          HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            thickness = 0.9.dp,
-            color = ChampagneGold.copy(alpha = 0.6f)
-          )
+        Canvas(modifier = Modifier.size(38.dp)) {
+          val count = 8
+          val orbit = size.minDimension * 0.34f
+          val center = Offset(size.width / 2f, size.height / 2f)
+          for (i in 0 until count) {
+            val angleDeg = spinnerAngle + i * (360f / count)
+            val rad = angleDeg * (PI / 180.0).toFloat()
+            val alpha = 0.25f + 0.75f * (i.toFloat() / (count - 1))
+            val radius = (1.6f + 1.8f * (i.toFloat() / (count - 1))).dp.toPx()
+            drawCircle(
+              color = splashGoldLight.copy(alpha = alpha),
+              radius = radius,
+              center = Offset(center.x + cos(rad) * orbit, center.y + sin(rad) * orbit)
+            )
+          }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-          text = if (isArabic) "تصميم: أحمد نوار المامو" else "Designed by Ahmed Nawar Al-Mamo",
-          style = MaterialTheme.typography.bodyMedium,
-          fontWeight = FontWeight.SemiBold,
-          color = EmeraldPrimary,
-          modifier = Modifier.testTag("sakina_welcome_designer_credit")
-        )
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          OutlinedButton(
+            onClick = {
+              audioController.release()
+              onOpenDeceasedDua()
+            },
+            border = BorderStroke(1.dp, splashGoldMid.copy(alpha = 0.75f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = WarmIvoryBackground),
+            shape = RoundedCornerShape(50),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier
+              .weight(1f)
+              .defaultMinSize(minHeight = 48.dp)
+              .testTag("sakina_welcome_open_dua_button")
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Favorite,
+              contentDescription = null,
+              tint = splashGoldLight,
+              modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = if (isArabic) "الدعاء للمرحومة" else "Prayers",
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1
+            )
+          }
+
+          OutlinedButton(
+            onClick = {
+              if (onShareReward != null) {
+                onShareReward()
+              } else {
+                SadaqahShareHelper.launchShareApkChooser(context, isArabic)
+              }
+            },
+            border = BorderStroke(1.dp, splashGoldMid.copy(alpha = 0.75f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = WarmIvoryBackground),
+            shape = RoundedCornerShape(50),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier
+              .weight(1f)
+              .defaultMinSize(minHeight = 48.dp)
+              .testTag("sakina_welcome_share_reward_button")
+          ) {
+            Icon(
+              imageVector = Icons.Filled.VolunteerActivism,
+              contentDescription = null,
+              tint = splashGoldLight,
+              modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = if (isArabic) "شارك الأجر" else "Share Reward",
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1
+            )
+          }
+        }
       }
     }
+
+    // Top Corner Controls (Audio Mute/Unmute & Skip + Language Switch) rendered above scrollable layer
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp, vertical = 10.dp)
+        .align(Alignment.TopCenter),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      IconButton(
+        onClick = {
+          localSoundOn = !localSoundOn
+          audioController.setMuted(!localSoundOn)
+          onToggleSound?.invoke(localSoundOn)
+        },
+        modifier = Modifier
+          .size(48.dp)
+          .testTag("splash_sound_toggle")
+      ) {
+        Icon(
+          imageVector = if (localSoundOn) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+          contentDescription = if (isArabic) "صوت التلاوة" else "Recitation Sound",
+          tint = splashGoldLight
+        )
+      }
+
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        IconButton(
+          onClick = onToggleLanguage,
+          modifier = Modifier
+            .size(48.dp)
+            .testTag("sakina_welcome_language_toggle")
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Language,
+            contentDescription = if (isArabic) "تغيير اللغة" else "Switch Language",
+            tint = splashGoldLight
+          )
+        }
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = splashEmeraldDark.copy(alpha = 0.85f),
+          border = BorderStroke(1.dp, splashGoldLight.copy(alpha = 0.78f)),
+          modifier = Modifier
+            .scale(btnScale)
+            .defaultMinSize(minWidth = 76.dp, minHeight = 48.dp)
+            .clickable(
+              interactionSource = interactionSource,
+              indication = null,
+              onClick = triggerExit
+            )
+            .testTag("sakina_start_day_button")
+        ) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text(
+              text = if (isArabic) "تخطي" else "Enter",
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.Bold,
+              color = splashGoldLight
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun NoorGoldMosqueBookEmblem(
+  modifier: Modifier = Modifier,
+  goldLight: Color,
+  goldMid: Color
+) {
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    val cx = w * 0.5f
+
+    // Warm golden ambient glow behind mosque emblem
+    drawCircle(
+      brush = Brush.radialGradient(
+        colors = listOf(goldLight.copy(alpha = 0.35f), Color.Transparent),
+        center = Offset(cx, h * 0.50f),
+        radius = w * 0.45f
+      ),
+      radius = w * 0.45f,
+      center = Offset(cx, h * 0.50f)
+    )
+
+    // Outer pointed Mihrab frame outline
+    val archPath = Path().apply {
+      moveTo(cx, h * 0.06f)
+      cubicTo(cx + w * 0.28f, h * 0.16f, w * 0.84f, h * 0.30f, w * 0.84f, h * 0.46f)
+      lineTo(w * 0.80f, h * 0.72f)
+      lineTo(cx, h * 0.86f)
+      lineTo(w * 0.20f, h * 0.72f)
+      lineTo(w * 0.16f, h * 0.46f)
+      cubicTo(w * 0.16f, h * 0.30f, cx - w * 0.28f, h * 0.16f, cx, h * 0.06f)
+      close()
+    }
+    drawPath(
+      path = archPath,
+      brush = Brush.verticalGradient(listOf(goldLight, goldMid)),
+      style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round)
+    )
+
+    // Crescent at top of mosque dome
+    drawArc(
+      color = goldLight,
+      startAngle = 25f,
+      sweepAngle = 240f,
+      useCenter = false,
+      topLeft = Offset(cx - w * 0.06f, h * 0.22f),
+      size = Size(w * 0.12f, w * 0.12f),
+      style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+    )
+
+    // Illuminated mosque dome & central door
+    val domePath = Path().apply {
+      moveTo(cx, h * 0.37f)
+      cubicTo(cx + w * 0.16f, h * 0.42f, cx + w * 0.21f, h * 0.52f, cx + w * 0.21f, h * 0.67f)
+      lineTo(cx - w * 0.21f, h * 0.67f)
+      cubicTo(cx - w * 0.21f, h * 0.52f, cx - w * 0.16f, h * 0.42f, cx, h * 0.37f)
+      close()
+    }
+    drawPath(
+      path = domePath,
+      brush = Brush.verticalGradient(listOf(goldLight, goldMid))
+    )
+
+    // Mosque doorway inner arch
+    drawPath(
+      path = Path().apply {
+        moveTo(cx, h * 0.49f)
+        quadraticTo(cx + w * 0.09f, h * 0.53f, cx + w * 0.08f, h * 0.67f)
+        lineTo(cx - w * 0.08f, h * 0.67f)
+        quadraticTo(cx - w * 0.09f, h * 0.53f, cx, h * 0.49f)
+        close()
+      },
+      color = EmeraldDeep
+    )
+
+    // Open Book wings cradling base of mosque
+    val leftPage = Path().apply {
+      moveTo(cx - 3.dp.toPx(), h * 0.72f)
+      quadraticTo(w * 0.25f, h * 0.66f, w * 0.11f, h * 0.72f)
+      quadraticTo(w * 0.25f, h * 0.84f, cx - 3.dp.toPx(), h * 0.89f)
+      close()
+    }
+    val rightPage = Path().apply {
+      moveTo(cx + 3.dp.toPx(), h * 0.72f)
+      quadraticTo(w * 0.75f, h * 0.66f, w * 0.89f, h * 0.72f)
+      quadraticTo(w * 0.75f, h * 0.84f, cx + 3.dp.toPx(), h * 0.89f)
+      close()
+    }
+    drawPath(leftPage, brush = Brush.linearGradient(listOf(goldLight, goldMid)))
+    drawPath(rightPage, brush = Brush.linearGradient(listOf(goldLight, goldMid)))
   }
 }

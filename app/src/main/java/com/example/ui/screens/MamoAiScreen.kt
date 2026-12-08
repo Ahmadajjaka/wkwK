@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,9 +17,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -43,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.InlineVoiceMicButton
 import com.example.ui.viewmodel.MamoAiUiState
+import com.example.ui.viewmodel.ServerHealthBannerState
 
 @Composable
 fun MamoAiScreen(
@@ -50,6 +55,7 @@ fun MamoAiScreen(
   state: MamoAiUiState,
   onSendQuestion: (String) -> Unit,
   onRetryQuestion: (String) -> Unit = {},
+  onCheckServerHealth: () -> Unit = {},
   externalDraftPrompt: String? = null,
   onConsumeExternalDraftPrompt: () -> Unit = {},
   onVoiceMicClick: () -> Unit = {},
@@ -94,9 +100,76 @@ fun MamoAiScreen(
             color = MaterialTheme.colorScheme.primary
           )
           Text(
-            text = if (isArabic) "يعمل مباشرة بدون تسجيل دخول • Numes AI" else "Works without sign-in • Numes AI",
+            text = if (isArabic) "يعمل مباشرة بدون تسجيل دخول • سحابي مستقل" else "Works without sign-in • Standalone Cloud",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+      }
+      OutlinedButton(
+        onClick = onCheckServerHealth,
+        enabled = state.serverHealth !is ServerHealthBannerState.Checking,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        modifier = Modifier
+          .defaultMinSize(minHeight = 48.dp)
+          .testTag("mamo_ai_health_check_button")
+      ) {
+        Icon(
+          imageVector = if (state.serverHealth is ServerHealthBannerState.Warning) {
+            Icons.Filled.CloudOff
+          } else {
+            Icons.Filled.CloudDone
+          },
+          contentDescription = null,
+          modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+          text = if (isArabic) "فحص الخادم" else "Check Server",
+          style = MaterialTheme.typography.labelMedium
+        )
+      }
+    }
+
+    AnimatedVisibility(visible = state.serverHealth !is ServerHealthBannerState.Idle) {
+      val bannerColor = when (state.serverHealth) {
+        is ServerHealthBannerState.Online -> MaterialTheme.colorScheme.primaryContainer
+        is ServerHealthBannerState.Warning -> MaterialTheme.colorScheme.errorContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant
+      }
+      val bannerTextColor = when (state.serverHealth) {
+        is ServerHealthBannerState.Online -> MaterialTheme.colorScheme.onPrimaryContainer
+        is ServerHealthBannerState.Warning -> MaterialTheme.colorScheme.onErrorContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+      }
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = bannerColor,
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(top = 6.dp)
+          .testTag("mamo_ai_health_status_badge")
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          if (state.serverHealth is ServerHealthBannerState.Checking) {
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+          }
+          val statusText = when (val health = state.serverHealth) {
+            is ServerHealthBannerState.Checking ->
+              if (isArabic) "جارٍ فحص اتصال خادم Cloudflare..." else "Checking Cloudflare server..."
+            is ServerHealthBannerState.Online ->
+              if (isArabic) "الخادم متصل وجاهز (${health.model})" else "Server online (${health.model})"
+            is ServerHealthBannerState.Warning -> health.messageAr
+            ServerHealthBannerState.Idle -> ""
+          }
+          Text(
+            text = statusText,
+            style = MaterialTheme.typography.labelMedium,
+            color = bannerTextColor
           )
         }
       }

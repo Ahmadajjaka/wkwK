@@ -24,10 +24,12 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -75,7 +77,10 @@ fun MoreHubScreen(
   onNavigateSettings: () -> Unit = {},
   onNavigateSunnah: () -> Unit = {},
   onNavigatePrayers: () -> Unit = {},
-  onNavigateAchievements: () -> Unit = {}
+  onNavigateAchievements: () -> Unit = {},
+  onNavigateDeceasedDua: () -> Unit = {},
+  onShareApkReward: () -> Unit = {},
+  onNavigateAudio: () -> Unit = {}
 ) {
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
@@ -113,11 +118,49 @@ fun MoreHubScreen(
 
     item {
       MoreTile(
+        title = AppStrings.deceasedDuaTitle(isArabic),
+        subtitle = if (isArabic) {
+          "صدقة جارية عن روح الحجة نفّوس يوسف شيخو النبهان • أدعية ومشاركة"
+        } else {
+          "Sadaqah Jariyah prayers for Al-Hajjah Nafous Yousef Sheikho Al-Nabhan"
+        },
+        icon = Icons.Filled.Favorite,
+        onClick = onNavigateDeceasedDua,
+        modifier = Modifier.testTag("more_deceased_dua_tile")
+      )
+    }
+
+    item {
+      MoreTile(
+        title = AppStrings.shareRewardTitle(isArabic),
+        subtitle = if (isArabic) {
+          "مشاركة ملف التطبيق (APK) لنشر الخير والدعاء للمرحومة ولك"
+        } else {
+          "Share APK file to spread goodness and reward"
+        },
+        icon = Icons.Filled.VolunteerActivism,
+        onClick = onShareApkReward,
+        modifier = Modifier.testTag("more_share_reward_tile")
+      )
+    }
+
+    item {
+      MoreTile(
         title = if (isArabic) "لوحة الإنجازات والذكاء الاصطناعي المحلي" else "Achievements & Local AI Coach",
         subtitle = if (isArabic) "تقييم الالتزام الديني الأسبوعي، الأوسمة، واقتراحات زيادة العبادة" else "Weekly worship score, badges & offline AI suggestions",
         icon = Icons.Filled.EmojiEvents,
         onClick = onNavigateAchievements,
         modifier = Modifier.testTag("more_achievements_tile")
+      )
+    }
+
+    item {
+      MoreTile(
+        title = if (isArabic) "تلاوات القرآن الكريم والاستماع" else "Quran Audio Library",
+        subtitle = if (isArabic) "الاستماع لقراء العالم الإسلامي وتحميل السور بدون إنترنت" else "Stream & download Surah recitations offline",
+        icon = Icons.Filled.GraphicEq,
+        onClick = onNavigateAudio,
+        modifier = Modifier.testTag("more_audio_library_tile")
       )
     }
 

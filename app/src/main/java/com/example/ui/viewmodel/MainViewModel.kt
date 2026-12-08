@@ -1014,6 +1014,43 @@ class MainViewModel(
     }
   }
 
+  fun toggleDuaBookmark(duaId: String, sourceTitle: String, preview: String) {
+    val refKey = "dua_$duaId"
+    val existing = _bookmarks.value.firstOrNull { it.refKey == refKey }
+    viewModelScope.launch {
+      if (_uiState.value.currentUser == null) {
+        val updated = if (existing != null) {
+          _bookmarks.value.filterNot { it.refKey == refKey }
+        } else {
+          listOf(
+            BookmarkItem(
+              id = refKey,
+              userId = "guest",
+              itemType = "dua",
+              refKey = refKey,
+              title = sourceTitle,
+              subtitle = preview.take(160)
+            )
+          ) + _bookmarks.value
+        }
+        _bookmarks.value = updated
+        prefsStore.saveLocalBookmarks(updated)
+        return@launch
+      }
+
+      if (existing != null) {
+        firestoreRepo.removeBookmark(existing.id)
+      } else {
+        firestoreRepo.addBookmark(
+          itemType = "dua",
+          refKey = refKey,
+          title = sourceTitle,
+          subtitle = preview.take(160)
+        )
+      }
+    }
+  }
+
   fun incrementAdhkarProgress(categoryId: String, delta: Int, targetCount: Int) {
     val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     val existing = _adhkarProgress.value.firstOrNull {
